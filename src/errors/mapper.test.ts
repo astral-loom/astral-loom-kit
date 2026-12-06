@@ -1,143 +1,130 @@
 import { describe, it, expect } from 'vitest';
-import { mapStellarError, StellarErrorCode } from './mapper';
+import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
 
-describe('Error Mapper', () => {
-  it('should map unknown error', () => {
-    const error = new Error('Random error');
-    const mapped = mapStellarError(error);
+describe('mapStellarError', () => {
+  it('returns a StellarKitError instance that extends Error', () => {
+    const mapped = mapStellarError(new Error('Something went wrong'));
+    expect(mapped).toBeInstanceOf(Error);
+    expect(mapped).toBeInstanceOf(StellarKitError);
+    expect(mapped.name).toBe('StellarKitError');
     expect(mapped.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-    expect(mapped.originalError).toBe(error);
+    expect(mapped.message).toBe('Something went wrong');
   });
 
-  it('should map malformed transaction error', () => {
-    const error = {
-      response: {
-        data: {
-          status: 400,
-          title: 'Transaction Malformed',
-        },
-      },
-    };
-    const mapped = mapStellarError(error);
-    expect(mapped.code).toBe(StellarErrorCode.TRANSACTION_MALFORMED);
+  it('is idempotent and does not double-wrap StellarKitError', () => {
+    const first = mapStellarError(new Error('User denied access'));
+    const second = mapStellarError(first);
+    expect(second).toBe(first);
   });
 
-  it('should map tx_bad_seq error', () => {
-    const error = {
+  it('handles null, undefined, and string inputs cleanly', () => {
+    expect(mapStellarError(null).code).toBe(StellarErrorCode.UNKNOWN_ERROR);
+    expect(mapStellarError(undefined).message).toBe('An unknown error occurred.');
+
+    const fromStr = mapStellarError('Freighter is not installed');
+    expect(fromStr.code).toBe(StellarErrorCode.WALLET_NOT_INSTALLED);
+    expect(fromStr.message).toBe('Freighter is not installed');
+  });
+
+  it('maps Horizon op_underfunded and op_no_trust codes', () => {
+    const underfunded = mapStellarError({
       response: {
         data: {
           extras: {
-            result_codes: {
-              transaction: 'tx_bad_seq',
-            },
+            result_codes: { transaction: 'tx_failed', operations: ['op_underfunded'] },
           },
         },
       },
+    });
+    expect(underfunded.code).toBe(StellarErrorCode.INSUFFICIENT_BALANCE);
+
+    const noTrust = mapStellarError({
+      response: {
+        data: {
+          extras: {
+            result_codes: { transaction: 'tx_failed', operations: ['op_no_trust'] },
+          },
+        },
+      },
+    });
+    expect(noTrust.code).toBe(StellarErrorCode.TRUSTLINE_NOT_ESTABLISHED);
+  });
+
+  it('maps additional Horizon operation and transaction codes', () => {
+    const cases: Array<[Record<string, unknown>, StellarErrorCode]> = [
+      [{ transaction: 'tx_bad_seq' }, StellarErrorCode.BAD_SEQUENCE],
+      [{ transaction: 'tx_bad_auth' }, StellarErrorCode.BAD_AUTH],
+      [{ transaction: 'tx_insufficient_fee' }, StellarErrorCode.INSUFFICIENT_FEE],
+      [{ transaction: 'tx_too_late' }, StellarErrorCode.TX_EXPIRED],
+      [
+        { transaction: 'tx_failed', operations: ['op_no_destination'] },
+        StellarErrorCode.NO_DESTINATION,
+      ],
+      [{ transaction: 'tx_failed', operations: ['op_line_full'] }, StellarErrorCode.LINE_FULL],
+      [{ transaction: 'tx_failed', operations: ['op_low_reserve'] }, StellarErrorCode.LOW_RESERVE],
+      [
+        { transaction: 'tx_failed', operations: ['op_not_authorized'] },
+        StellarErrorCode.NOT_AUTHORIZED,
+      ],
+    ];
+
+    for (const [result_codes, expectedCode] of cases) {
+      const mapped = mapStellarError({ response: { data: { extras: { result_codes } } } });
+      expect(mapped.code).toBe(expectedCode);
+    }
+  });
+
+  it('maps Stellar SDK v17 getResultCodes() errors', () => {
+    const sdkError = {
+      message: 'Transaction failed',
+      getResultCodes: () => ({ transaction: 'tx_bad_seq', operations: [] }),
     };
-    const mapped = mapStellarError(error);
+    const mapped = mapStellarError(sdkError);
     expect(mapped.code).toBe(StellarErrorCode.BAD_SEQUENCE);
   });
 
-  it('should map tx_bad_auth error', () => {
-    const error = {
-      response: {
-        data: {
-          extras: {
-            result_codes: {
-              transaction: 'tx_bad_auth',
-            },
-          },
-        },
-      },
+  it('maps Transaction Malformed Horizon 400 responses', () => {
+    const mapped = mapStellarError({
+      response: { data: { status: 400, title: 'Transaction Malformed' } },
+    });
+    expect(mapped.code).toBe(StellarErrorCode.TRANSACTION_MALFORMED);
+  });
+
+  it('detects Soroban RPC SimulateTransactionRestoreResponse via restorePreamble object', () => {
+    const restoreResp = {
+      id: '1',
+      latestLedger: 12345,
+      minResourceFee: '1000',
+      restorePreamble: { minResourceFee: '500', transactionData: {} },
     };
-    const mapped = mapStellarError(error);
-    expect(mapped.code).toBe(StellarErrorCode.BAD_AUTH);
+    const mapped = mapStellarError(restoreResp);
+    expect(mapped.code).toBe(StellarErrorCode.RESTORE_REQUIRED);
   });
 
-  it('should map op_underfunded error', () => {
-    const error = {
-      response: {
-        data: {
-          extras: {
-            result_codes: {
-              operations: ['op_success', 'op_underfunded'],
-            },
-          },
-        },
-      },
-    };
-    const mapped = mapStellarError(error);
-    expect(mapped.code).toBe(StellarErrorCode.INSUFFICIENT_BALANCE);
+  it('maps Soroban simulation errors and resource exhaustion', () => {
+    const hostErr = mapStellarError({
+      latestLedger: 100,
+      error: 'HostError: Error(Contract, #1)',
+    });
+    expect(hostErr.code).toBe(StellarErrorCode.SIMULATION_FAILED);
+    expect(hostErr.message).toContain('HostError');
+
+    const budgetErr = mapStellarError({
+      simulation: { error: 'CPU limit exceeded during contract execution' },
+    });
+    expect(budgetErr.code).toBe(StellarErrorCode.RESOURCE_EXHAUSTED);
   });
 
-  it('should map op_no_trust error', () => {
-    const error = {
-      response: {
-        data: {
-          extras: {
-            result_codes: {
-              operations: ['op_no_trust'],
-            },
-          },
-        },
-      },
-    };
-    const mapped = mapStellarError(error);
-    expect(mapped.code).toBe(StellarErrorCode.TRUSTLINE_NOT_ESTABLISHED);
-  });
+  it('does NOT misclassify generic wallet or session errors as Soroban errors', () => {
+    const walletDenied = mapStellarError({ error: 'User denied access' });
+    expect(walletDenied.code).toBe(StellarErrorCode.USER_REJECTED);
+    expect(walletDenied.message).toBe('User denied access');
 
-  it('should map string matching errors as fallback', () => {
-    const error1 = new Error('Insufficient balance in account');
-    const mapped1 = mapStellarError(error1);
-    expect(mapped1.code).toBe(StellarErrorCode.INSUFFICIENT_BALANCE);
+    const sessionExpired = mapStellarError(new Error('Session expired'));
+    expect(sessionExpired.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
+    expect(sessionExpired.message).toBe('Session expired');
 
-    const error2 = new Error('Trustline not established');
-    const mapped2 = mapStellarError(error2);
-    expect(mapped2.code).toBe(StellarErrorCode.TRUSTLINE_NOT_ESTABLISHED);
-
-    const error3 = new Error('Bad auth');
-    const mapped3 = mapStellarError(error3);
-    expect(mapped3.code).toBe(StellarErrorCode.BAD_AUTH);
-
-    const error4 = new Error('Bad sequence number');
-    const mapped4 = mapStellarError(error4);
-    expect(mapped4.code).toBe(StellarErrorCode.BAD_SEQUENCE);
-  });
-
-  it('should map Soroban simulation failure errors', () => {
-    const error1 = { error: 'HostError: Error(Contract, #123)' };
-    const mapped1 = mapStellarError(error1);
-    expect(mapped1.code).toBe(StellarErrorCode.SIMULATION_FAILED);
-    expect(mapped1.message).toContain('HostError');
-
-    const error2 = new Error('Simulation failed with contract error');
-    const mapped2 = mapStellarError(error2);
-    expect(mapped2.code).toBe(StellarErrorCode.SIMULATION_FAILED);
-  });
-
-  it('should map Soroban resource exhaustion errors', () => {
-    const error1 = { error: 'Exceeded budget: cpu limit exceeded' };
-    const mapped1 = mapStellarError(error1);
-    expect(mapped1.code).toBe(StellarErrorCode.RESOURCE_EXHAUSTED);
-
-    const error2 = new Error('Resource limit exceeded during invocation');
-    const mapped2 = mapStellarError(error2);
-    expect(mapped2.code).toBe(StellarErrorCode.RESOURCE_EXHAUSTED);
-  });
-
-  it('should map Soroban restore required errors', () => {
-    const error1 = { error: 'restorePreamble required because entry has expired' };
-    const mapped1 = mapStellarError(error1);
-    expect(mapped1.code).toBe(StellarErrorCode.RESTORE_REQUIRED);
-
-    const error2 = new Error('Contract entry expired and requires restore');
-    const mapped2 = mapStellarError(error2);
-    expect(mapped2.code).toBe(StellarErrorCode.RESTORE_REQUIRED);
-  });
-
-  it('should surface the original message for unrecognised errors', () => {
-    const mapped = mapStellarError(new Error('accountId is invalid'));
-    expect(mapped.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-    expect(mapped.message).toBe('accountId is invalid');
+    const rejectedSig = mapStellarError(new Error('User rejected signature request'));
+    expect(rejectedSig.code).toBe(StellarErrorCode.USER_REJECTED);
   });
 });

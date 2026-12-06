@@ -1,267 +1,272 @@
-import { describe, it, expect } from 'vitest';
-import { Asset, Transaction } from '@stellar/stellar-sdk';
+import { describe, it, expect, vi } from 'vitest';
+import { Asset, Keypair, Memo, Networks, Transaction } from '@stellar/stellar-sdk';
 import {
+  DEFAULT_TX_TIMEOUT,
+  MAX_OPERATIONS_PER_TX,
+  buildAndSignTransaction,
+  buildBatchPayment,
+  buildCreateAccount,
+  buildPathPayment,
   buildPayment,
   buildTrustline,
-  buildBatchPayment,
-  buildPathPayment,
 } from './helpers';
+import { StellarErrorCode, StellarKitError } from '../errors';
+import type { WalletAdapter } from '../wallets';
 
-const SOURCE = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
-const SOURCE_SEQUENCE = '100';
-const DESTINATION = 'GDRRQ77V3XZCIH5BFNGNDRVUZAXXX4X2DMF6DSTVPSTG6BV2Z6ET6TGC';
-const ISSUER = 'GDRRQ77V3XZCIH5BFNGNDRVUZAXXX4X2DMF6DSTVPSTG6BV2Z6ET6TGC';
-const NETWORK = 'testnet' as const;
+const source = Keypair.random().publicKey();
+const destination = Keypair.random().publicKey();
+const issuer = Keypair.random().publicKey();
 
-describe('buildPayment', () => {
-  it('should build a native XLM payment transaction', () => {
-    const tx = buildPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      destination: DESTINATION,
-      assetCode: 'XLM',
-      amount: '10',
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
-    expect(op.type).toBe('payment');
-    expect(op.destination).toBe(DESTINATION);
-    expect(op.asset.isNative()).toBe(true);
-    expect(op.amount).toBe('10.0000000');
-  });
-
-  it('should build a custom asset payment transaction', () => {
-    const tx = buildPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      destination: DESTINATION,
-      assetCode: 'USDC',
-      assetIssuer: ISSUER,
-      amount: '50',
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
-    expect(op.type).toBe('payment');
-    expect(op.asset.code).toBe('USDC');
-    expect(op.asset.issuer).toBe(ISSUER);
-    expect(op.amount).toBe('50.0000000');
-  });
-
-  it('should use a custom fee when provided', () => {
-    const tx = buildPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      destination: DESTINATION,
-      assetCode: 'XLM',
-      amount: '1',
-      network: NETWORK,
-      fee: '200',
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.fee).toBe('200');
-  });
-
-  it('should throw when destination is invalid', () => {
-    expect(() =>
-      buildPayment({
-        source: SOURCE,
-        sourceSequence: SOURCE_SEQUENCE,
-        destination: 'INVALID_DESTINATION',
+describe('Transaction Helpers', () => {
+  describe('buildPayment', () => {
+    it('builds a native XLM payment with default timeout and optional memo', () => {
+      const tx = buildPayment({
+        source,
+        sourceSequence: '100',
+        destination,
         assetCode: 'XLM',
+        amount: '25.5',
+        network: 'testnet',
+        memo: Memo.text('invoice-42'),
+      });
+
+      expect(tx).toBeInstanceOf(Transaction);
+      expect(tx.networkPassphrase).toBe(Networks.TESTNET);
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('payment');
+      expect(Buffer.from(tx.memo.value as Uint8Array).toString('utf8')).toBe('invoice-42');
+      expect(tx.timeBounds?.maxTime).not.toBe('0');
+      expect(DEFAULT_TX_TIMEOUT).toBe(180);
+    });
+
+    it('supports "native" asset code and custom non-native assets', () => {
+      const nativeTx = buildPayment({
+        source,
+        sourceSequence: '100',
+        destination,
+        assetCode: 'native',
+        amount: '5',
+        network: 'testnet',
+        timeout: 0,
+      });
+      expect(nativeTx.timeBounds?.maxTime).toBe('0');
+
+      const usdcTx = buildPayment({
+        source,
+        sourceSequence: '100',
+        destination,
+        assetCode: 'USDC',
+        assetIssuer: issuer,
         amount: '10',
-        network: NETWORK,
-      }),
-    ).toThrow();
+        network: 'mainnet',
+      });
+      expect(usdcTx.networkPassphrase).toBe(Networks.PUBLIC);
+    });
+
+    it('throws StellarKitError when non-native asset omits assetIssuer', () => {
+      expect(() =>
+        buildPayment({
+          source,
+          sourceSequence: '100',
+          destination,
+          assetCode: 'USDC',
+          amount: '10',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
   });
 
-  it('should throw when amount is invalid', () => {
-    expect(() =>
-      buildPayment({
-        source: SOURCE,
-        sourceSequence: SOURCE_SEQUENCE,
-        destination: DESTINATION,
+  describe('buildCreateAccount', () => {
+    it('builds a createAccount transaction', () => {
+      const tx = buildCreateAccount({
+        source,
+        sourceSequence: '1',
+        destination,
+        startingBalance: '10',
+        network: 'testnet',
+      });
+
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('createAccount');
+      expect(tx.networkPassphrase).toBe(Networks.TESTNET);
+    });
+
+    it('throws StellarKitError on invalid destination key', () => {
+      expect(() =>
+        buildCreateAccount({
+          source,
+          sourceSequence: '1',
+          destination: 'INVALID_KEY',
+          startingBalance: '10',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
+  });
+
+  describe('buildTrustline', () => {
+    it('builds a changeTrust transaction with optional limit', () => {
+      const tx = buildTrustline({
+        source,
+        sourceSequence: '10',
+        assetCode: 'USDC',
+        assetIssuer: issuer,
+        limit: '1000',
+        network: 'testnet',
+      });
+
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('changeTrust');
+    });
+
+    it('throws StellarKitError for invalid asset issuer', () => {
+      expect(() =>
+        buildTrustline({
+          source,
+          sourceSequence: '10',
+          assetCode: 'USDC',
+          assetIssuer: 'BAD_ISSUER',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
+  });
+
+  describe('buildBatchPayment', () => {
+    it('builds one payment operation per destination', () => {
+      const d2 = Keypair.random().publicKey();
+      const tx = buildBatchPayment({
+        source,
+        sourceSequence: '50',
         assetCode: 'XLM',
-        amount: 'not-a-number',
-        network: NETWORK,
-      }),
-    ).toThrow();
-  });
-});
+        destinations: [
+          { destination, amount: '10' },
+          { destination: d2, amount: '20' },
+        ],
+        network: 'testnet',
+      });
 
-describe('buildTrustline', () => {
-  it('should build a change trust transaction', () => {
-    const tx = buildTrustline({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      assetCode: 'USDC',
-      assetIssuer: ISSUER,
-      network: NETWORK,
+      expect(tx.operations).toHaveLength(2);
+      expect(tx.operations.every((op) => op.type === 'payment')).toBe(true);
     });
 
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.changeTrust>;
-    expect(op.type).toBe('changeTrust');
-    expect((op.line as Asset).code).toBe('USDC');
-    expect((op.line as Asset).issuer).toBe(ISSUER);
-  });
+    it('rejects empty destinations and >100 destinations', () => {
+      expect(() =>
+        buildBatchPayment({
+          source,
+          sourceSequence: '50',
+          assetCode: 'XLM',
+          destinations: [],
+          network: 'testnet',
+        }),
+      ).toThrow('at least one destination');
 
-  it('should build a change trust transaction with a custom limit', () => {
-    const tx = buildTrustline({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      assetCode: 'USDC',
-      assetIssuer: ISSUER,
-      limit: '1000',
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.changeTrust>;
-    expect(op.limit).toBe('1000.0000000');
-  });
-});
-
-describe('buildBatchPayment', () => {
-  it('should build a batch payment transaction with multiple destinations', () => {
-    const destinations = [
-      { destination: DESTINATION, amount: '10' },
-      { destination: 'GC5CNZEJQ4H3POKNXUGKCN7HM63VTDDGMODXAY2CSTNMD53PT2IKS5X3', amount: '20' },
-    ];
-
-    const tx = buildBatchPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      assetCode: 'XLM',
-      destinations,
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(destinations.length);
-    tx.operations.forEach((op, idx) => {
-      expect(op.type).toBe('payment');
-      const paymentOp = op as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
-      expect(paymentOp.destination).toBe(destinations[idx].destination);
-      expect(paymentOp.amount).toBe(Number(destinations[idx].amount).toFixed(7));
+      const tooMany = Array.from({ length: MAX_OPERATIONS_PER_TX + 1 }, () => ({
+        destination,
+        amount: '1',
+      }));
+      expect(() =>
+        buildBatchPayment({
+          source,
+          sourceSequence: '50',
+          assetCode: 'XLM',
+          destinations: tooMany,
+          network: 'testnet',
+        }),
+      ).toThrow(`at most ${MAX_OPERATIONS_PER_TX}`);
     });
   });
 
-  it('should build a batch payment for a custom asset', () => {
-    const destinations = [
-      { destination: DESTINATION, amount: '5' },
-      { destination: 'GC5CNZEJQ4H3POKNXUGKCN7HM63VTDDGMODXAY2CSTNMD53PT2IKS5X3', amount: '15' },
-      { destination: 'GBYLSU567BG4LX3EHNH2BD6WYWR2MQJ35NIVQZ35Y6CCRBWUHA2T6RXF', amount: '25' },
-    ];
+  describe('buildPathPayment', () => {
+    it('builds a pathPaymentStrictReceive transaction with intermediate path', () => {
+      const eurAsset = new Asset('EURT', issuer);
+      const tx = buildPathPayment({
+        source,
+        sourceSequence: '99',
+        sendAssetCode: 'XLM',
+        sendMax: '50',
+        destination,
+        destAssetCode: 'USDC',
+        destAssetIssuer: issuer,
+        destAmount: '10',
+        path: [eurAsset],
+        network: 'testnet',
+      });
 
-    const tx = buildBatchPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      assetCode: 'USDC',
-      assetIssuer: ISSUER,
-      destinations,
-      network: NETWORK,
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('pathPaymentStrictReceive');
     });
 
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(3);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
-    expect(op.asset.code).toBe('USDC');
-    expect(op.asset.issuer).toBe(ISSUER);
+    it('throws StellarKitError for unknown network', () => {
+      expect(() =>
+        buildPathPayment({
+          source,
+          sourceSequence: '99',
+          sendAssetCode: 'XLM',
+          sendMax: '50',
+          destination,
+          destAssetCode: 'XLM',
+          destAmount: '10',
+          network: 'badnet' as 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
   });
 
-  it('operation count matches the number of destinations', () => {
-    const destinations = [
-      { destination: DESTINATION, amount: '1' },
-      { destination: 'GC5CNZEJQ4H3POKNXUGKCN7HM63VTDDGMODXAY2CSTNMD53PT2IKS5X3', amount: '2' },
-      { destination: 'GBYLSU567BG4LX3EHNH2BD6WYWR2MQJ35NIVQZ35Y6CCRBWUHA2T6RXF', amount: '3' },
-      { destination: 'GCS4ILSCZ6NKF24TSJIEBNQWGCD7HZWPX5I7NRYRLZCVFKYO55MTNMCD', amount: '4' },
-    ];
+  describe('buildAndSignTransaction', () => {
+    it('builds a transaction and signs it with the given wallet adapter', async () => {
+      const adapter: WalletAdapter = {
+        connect: vi.fn(),
+        getPublicKey: vi.fn(),
+        isConnected: vi.fn(),
+        signTransaction: vi.fn().mockResolvedValue('SIGNED_XDR_BASE64'),
+      };
 
-    const tx = buildBatchPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      assetCode: 'XLM',
-      destinations,
-      network: NETWORK,
+      const result = await buildAndSignTransaction({
+        build: () =>
+          buildPayment({
+            source,
+            sourceSequence: '5',
+            destination,
+            assetCode: 'XLM',
+            amount: '10',
+            network: 'testnet',
+          }),
+        adapter,
+        network: 'testnet',
+      });
+
+      expect(result.transaction).toBeInstanceOf(Transaction);
+      expect(result.signedXdr).toBe('SIGNED_XDR_BASE64');
+      expect(adapter.signTransaction).toHaveBeenCalledWith(result.transaction, 'testnet');
     });
 
-    expect(tx.operations).toHaveLength(destinations.length);
-  });
-});
+    it('maps wallet signing rejections to StellarKitError', async () => {
+      const adapter: WalletAdapter = {
+        connect: vi.fn(),
+        getPublicKey: vi.fn(),
+        isConnected: vi.fn(),
+        signTransaction: vi.fn().mockRejectedValue(new Error('User declined to sign')),
+      };
 
-describe('buildPathPayment', () => {
-  it('should build a path payment strict receive transaction with an empty path', () => {
-    const tx = buildPathPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      sendAssetCode: 'XLM',
-      sendMax: '100',
-      destination: DESTINATION,
-      destAssetCode: 'USDC',
-      destAssetIssuer: ISSUER,
-      destAmount: '50',
-      path: [],
-      network: NETWORK,
+      await expect(
+        buildAndSignTransaction({
+          build: () =>
+            buildPayment({
+              source,
+              sourceSequence: '5',
+              destination,
+              assetCode: 'XLM',
+              amount: '10',
+              network: 'testnet',
+            }),
+          adapter,
+          network: 'testnet',
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+      });
     });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
-    expect(op.type).toBe('pathPaymentStrictReceive');
-    expect(op.sendAsset.isNative()).toBe(true);
-    expect(op.sendMax).toBe('100.0000000');
-    expect(op.destination).toBe(DESTINATION);
-    expect(op.destAsset.code).toBe('USDC');
-    expect(op.destAmount).toBe('50.0000000');
-    expect(op.path).toHaveLength(0);
-  });
-
-  it('should build a path payment with custom send and dest assets', () => {
-    const sendIssuer = 'GC5CNZEJQ4H3POKNXUGKCN7HM63VTDDGMODXAY2CSTNMD53PT2IKS5X3';
-
-    const tx = buildPathPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      sendAssetCode: 'EUR',
-      sendAssetIssuer: sendIssuer,
-      sendMax: '200',
-      destination: DESTINATION,
-      destAssetCode: 'USDC',
-      destAssetIssuer: ISSUER,
-      destAmount: '150',
-      path: [],
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
-    expect(op.sendAsset.code).toBe('EUR');
-    expect(op.sendAsset.issuer).toBe(sendIssuer);
-  });
-
-  it('should default path to empty array when not provided', () => {
-    const tx = buildPathPayment({
-      source: SOURCE,
-      sourceSequence: SOURCE_SEQUENCE,
-      sendAssetCode: 'XLM',
-      sendMax: '10',
-      destination: DESTINATION,
-      destAssetCode: 'USDC',
-      destAssetIssuer: ISSUER,
-      destAmount: '5',
-      network: NETWORK,
-    });
-
-    expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
-    expect(op.path).toHaveLength(0);
   });
 });

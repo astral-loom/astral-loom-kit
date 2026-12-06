@@ -1,14 +1,10 @@
-
 import { Transaction } from '@stellar/stellar-sdk';
-import * as freighterIntent from '@stellar/freighter-api';
-const freighter = (freighterIntent as unknown as { default: typeof freighterIntent }).default || freighterIntent;
-const { isConnected, requestAccess, getAddress, signTransaction } = freighter;
 import { NetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 
 /**
  * Interface for Wallet Adapters.
- * Implement this interface to add support for new wallets (e.g., Albedo, xBull).
+ * Implement this interface to add support for new wallets (e.g., Freighter, Albedo, xBull).
  */
 export interface WalletAdapter {
   /** Connects to the wallet and returns the public key */
@@ -17,19 +13,56 @@ export interface WalletAdapter {
   getPublicKey(): Promise<string | null>;
   /** Signs a transaction */
   signTransaction(transaction: Transaction, network: NetworkName): Promise<string>;
-  /** Checks if the wallet is connected */
+  /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
+  /** Optional hook to clear local adapter session state */
+  disconnect?(): Promise<void> | void;
+}
+
+type FreighterError = string | { code?: number; message?: string };
+
+interface FreighterModule {
+  isConnected: () => Promise<{ isConnected: boolean; error?: FreighterError }>;
+  isAllowed?: () => Promise<{ isAllowed: boolean; error?: FreighterError }>;
+  requestAccess: () => Promise<{ address: string; error?: FreighterError }>;
+  getAddress: () => Promise<{ address: string; error?: FreighterError }>;
+  signTransaction: (
+    xdr: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ) => Promise<{ signedTxXdr: string; signerAddress?: string; error?: FreighterError }>;
+}
+
+function extractFreighterError(error: FreighterError): string {
+  if (typeof error === 'string') {
+    return error;
+  }
+  if (error && typeof error.message === 'string' && error.message) {
+    return error.message;
+  }
+  return 'Freighter wallet request failed.';
 }
 
 export class FreighterAdapter implements WalletAdapter {
+  private async getFreighter(): Promise<FreighterModule> {
+    const mod = await import('@stellar/freighter-api');
+    return ((mod as unknown as { default?: FreighterModule }).default ||
+      (mod as unknown as FreighterModule)) as FreighterModule;
+  }
+
   async connect(): Promise<string> {
     try {
       const connected = await this.isConnected();
       if (!connected) {
         throw new Error('Freighter is not installed or not available.');
       }
-      const response = await requestAccess();
-      if (response.error) throw new Error(response.error as string);
+      const freighter = await this.getFreighter();
+      const response = await freighter.requestAccess();
+      if (response.error) {
+        throw new Error(extractFreighterError(response.error));
+      }
+      if (!response.address) {
+        throw new Error('Freighter did not return a public key.');
+      }
       return response.address;
     } catch (error) {
       throw mapStellarError(error);
@@ -40,8 +73,9 @@ export class FreighterAdapter implements WalletAdapter {
     try {
       const connected = await this.isConnected();
       if (!connected) return null;
-      const response = await getAddress();
-      if (response.error) return null;
+      const freighter = await this.getFreighter();
+      const response = await freighter.getAddress();
+      if (response.error || !response.address) return null;
       return response.address;
     } catch {
       return null;
@@ -51,10 +85,13 @@ export class FreighterAdapter implements WalletAdapter {
   async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
-      const response = await signTransaction(transaction.toXDR(), {
+      const freighter = await this.getFreighter();
+      const response = await freighter.signTransaction(transaction.toXDR(), {
         networkPassphrase: networkConfig.networkPassphrase,
       });
-      if (response.error) throw new Error(response.error as string);
+      if (response.error) {
+        throw new Error(extractFreighterError(response.error));
+      }
       return response.signedTxXdr;
     } catch (error) {
       throw mapStellarError(error);
@@ -63,12 +100,12 @@ export class FreighterAdapter implements WalletAdapter {
 
   async isConnected(): Promise<boolean> {
     try {
-      const response = await isConnected();
+      const freighter = await this.getFreighter();
+      const response = await freighter.isConnected();
       if (response.error) return false;
-      return response.isConnected;
+      return Boolean(response.isConnected);
     } catch {
       return false;
     }
   }
 }
-

@@ -77,8 +77,8 @@ function Toolkit() {
             <h3>astral-loom-kit</h3>
             <p>
               Unified wallet adapters for Freighter, Albedo, and xBull.
-              Transaction builders for payments, batch transfers, and
-              trustlines — with human-readable error mapping.
+              Transaction builders, full Soroban RPC helpers, and typed
+              human-readable error mapping.
             </p>
             <div className="toolkit-links">
               <a href={`${REPO}/astral-loom-kit`} target="_blank" rel="noreferrer">
@@ -198,11 +198,11 @@ function CodeSnippet() {
               real transactions
             </h2>
             <p className="section-desc" style={{ marginBottom: '1.5rem' }}>
-              Build, sign, and submit Stellar transactions in a few lines.
-              The SDK handles account sequencing, fee estimation, and error
-              mapping so you can focus on your dApp logic.
+              Build, sign, and prepare Stellar &amp; Soroban transactions in a
+              few lines. The SDK handles network configuration, wallet signing
+              adapters, Soroban simulation assembly, and structured error mapping.
             </p>
-            <a href={NPM_KIT} target="_blank" rel="noreferrer" className="btn btn-secondary">
+            <a href={`${REPO}/astral-loom-kit#readme`} target="_blank" rel="noreferrer" className="btn btn-secondary">
               Read the docs →
             </a>
           </div>

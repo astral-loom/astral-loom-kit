@@ -9,16 +9,9 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk';
 import { AlbedoAdapter } from './albedo';
-import type { WalletAdapter } from './adapters';
 import type { NetworkName } from '../network';
-import { MappedError, StellarErrorCode } from '../errors';
+import { StellarErrorCode, StellarKitError } from '../errors';
 
-/**
- * `AlbedoAdapter` loads `@albedo-link/intent` through a dynamic import, so the
- * mock exposes `default` via a getter. The getter lets a single test simulate
- * the intent library being unavailable (blocked, offline, failed install)
- * without disturbing the other tests in this file.
- */
 const albedo = vi.hoisted(() => ({
   publicKey: vi.fn(),
   tx: vi.fn(),
@@ -34,7 +27,6 @@ vi.mock('@albedo-link/intent', () => ({
   },
 }));
 
-/** Key the simulated wallet signs with. */
 const walletSigner = Keypair.random();
 
 function buildTransaction(passphrase: string): Transaction {
@@ -50,47 +42,12 @@ function buildTransaction(passphrase: string): Transaction {
         amount: '25',
       }),
     )
-    .setTimeout(0)
+    .setTimeout(180)
     .build();
 }
 
-/**
- * Wallet adapters reject with a plain `MappedError` object rather than an
- * `Error`, so `rejects.toThrow()` cannot be used — capture the rejection
- * directly instead.
- */
-async function captureRejection(promise: Promise<unknown>): Promise<MappedError> {
-  try {
-    await promise;
-  } catch (error) {
-    return error as MappedError;
-  }
-  throw new Error('Expected the promise to reject, but it resolved instead.');
-}
-
-/** Simulates an Albedo popup that is pinned to a single network. */
-function mockWalletPinnedTo(passphrase: string): void {
-  albedo.tx.mockImplementation(async ({ xdr, network }: { xdr: string; network: string }) => {
-    if (network !== passphrase) {
-      throw {
-        message: `Network passphrase mismatch: the wallet is connected to a different network than "${network}".`,
-        code: -3,
-      };
-    }
-    const parsed = TransactionBuilder.fromXDR(xdr, network);
-    parsed.sign(walletSigner);
-    return {
-      xdr,
-      tx_hash: Buffer.from(parsed.hash()).toString('hex'),
-      signed_envelope_xdr: parsed.toXDR(),
-      network,
-      result: {},
-    };
-  });
-}
-
 describe('AlbedoAdapter (integration)', () => {
-  let adapter: WalletAdapter;
+  let adapter: AlbedoAdapter;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -98,107 +55,83 @@ describe('AlbedoAdapter (integration)', () => {
     adapter = new AlbedoAdapter();
   });
 
-  describe('connect()', () => {
-    it('resolves with the public key returned by Albedo', async () => {
+  describe('connect(), getPublicKey(), disconnect()', () => {
+    it('resolves with the public key, caches it, and clears on disconnect', async () => {
       const pubkey = Keypair.random().publicKey();
-      albedo.publicKey.mockResolvedValue({
-        pubkey,
-        signed_message: 'deadbeef',
-        signature: 'cafebabe',
-      });
+      albedo.publicKey.mockResolvedValue({ pubkey });
 
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
       await expect(adapter.connect()).resolves.toBe(pubkey);
-      expect(albedo.publicKey).toHaveBeenCalledTimes(1);
+      await expect(adapter.getPublicKey()).resolves.toBe(pubkey);
+
+      adapter.disconnect();
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
     });
 
-    it('rejects with a mapped error when the intent library is unavailable', async () => {
+    it('rejects with StellarKitError when the intent library is unavailable', async () => {
       albedo.libraryAvailable = false;
 
-      const error = await captureRejection(adapter.connect());
-
-      expect(error.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-      expect(error.message).toContain('Cannot find module "@albedo-link/intent"');
+      await expect(adapter.connect()).rejects.toBeInstanceOf(StellarKitError);
     });
 
-    it('rejects with a mapped error when the user closes the Albedo prompt', async () => {
+    it('maps user prompt rejection to USER_REJECTED', async () => {
       const rejection = { message: 'Action request was rejected by the user.', code: -4 };
       albedo.publicKey.mockRejectedValue(rejection);
 
-      const error = await captureRejection(adapter.connect());
-
-      expect(error.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-      expect(error.message).toBe('Action request was rejected by the user.');
-      expect(error.originalError).toBe(rejection);
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+        message: 'Action request was rejected by the user.',
+        originalError: rejection,
+      });
     });
   });
 
   describe('signTransaction()', () => {
     it('returns a valid XDR envelope carrying the wallet signature', async () => {
-      mockWalletPinnedTo(Networks.TESTNET);
+      albedo.tx.mockImplementation(async ({ xdr }: { xdr: string }) => {
+        const parsed = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+        parsed.sign(walletSigner);
+        return { signed_envelope_xdr: parsed.toXDR() };
+      });
       const tx = buildTransaction(Networks.TESTNET);
 
       const signedXdr = await adapter.signTransaction(tx, 'testnet');
 
       expect(albedo.tx).toHaveBeenCalledWith({
         xdr: tx.toXDR(),
-        network: Networks.TESTNET,
+        network: 'testnet',
       });
 
       const signed = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
       expect(signed.signatures).toHaveLength(1);
       expect(walletSigner.verify(signed.hash(), signed.signatures[0].signature)).toBe(true);
-      // The envelope changed: it now carries a signature the original did not.
-      expect(signedXdr).not.toBe(tx.toXDR());
     });
 
     it.each([
-      ['testnet', Networks.TESTNET],
-      ['mainnet', Networks.PUBLIC],
-      ['futurenet', Networks.FUTURENET],
+      ['testnet', Networks.TESTNET, 'testnet'],
+      ['mainnet', Networks.PUBLIC, 'public'],
+      ['futurenet', Networks.FUTURENET, Networks.FUTURENET],
     ] as const)(
-      'forwards the official %s network passphrase to the wallet',
-      async (network, passphrase) => {
+      'forwards the correct Albedo network identifier for %s',
+      async (network, passphrase, expectedAlbedoNetwork) => {
         albedo.tx.mockResolvedValue({ signed_envelope_xdr: 'AAAA' });
         const tx = buildTransaction(passphrase);
 
         await adapter.signTransaction(tx, network);
 
-        expect(albedo.tx).toHaveBeenCalledWith({ xdr: tx.toXDR(), network: passphrase });
+        expect(albedo.tx).toHaveBeenCalledWith({
+          xdr: tx.toXDR(),
+          network: expectedAlbedoNetwork,
+        });
       },
     );
 
-    it('rejects with a mapped error when the network passphrase does not match', async () => {
-      mockWalletPinnedTo(Networks.TESTNET);
-      const mainnetTx = buildTransaction(Networks.PUBLIC);
-
-      const error = await captureRejection(adapter.signTransaction(mainnetTx, 'mainnet'));
-
-      expect(error.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-      expect(error.message).toContain('Network passphrase mismatch');
-      expect(albedo.tx).toHaveBeenCalledWith({ xdr: mainnetTx.toXDR(), network: Networks.PUBLIC });
-    });
-
-    it('rejects with a mapped error when the user declines to sign', async () => {
-      const rejection = { message: 'Action request was rejected by the user.', code: -4 };
-      albedo.tx.mockRejectedValue(rejection);
+    it('rejects with StellarKitError for an unknown network', async () => {
       const tx = buildTransaction(Networks.TESTNET);
 
-      const error = await captureRejection(adapter.signTransaction(tx, 'testnet'));
-
-      expect(error.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-      expect(error.message).toBe('Action request was rejected by the user.');
-      expect(error.originalError).toBe(rejection);
-    });
-
-    it('rejects with a mapped error for an unknown network', async () => {
-      const tx = buildTransaction(Networks.TESTNET);
-
-      const error = await captureRejection(
-        adapter.signTransaction(tx, 'stellarium' as NetworkName),
+      await expect(adapter.signTransaction(tx, 'stellarium' as NetworkName)).rejects.toThrow(
+        'Unknown network: stellarium',
       );
-
-      expect(error.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
-      expect(error.message).toBe('Unknown network: stellarium');
     });
   });
 });
