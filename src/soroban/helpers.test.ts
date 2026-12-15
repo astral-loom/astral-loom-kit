@@ -9,6 +9,7 @@ import {
   simulateContractCall,
   submitAndPollTx,
 } from './helpers';
+import { LoomRequestCache } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
 const validContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -83,6 +84,69 @@ describe('Soroban Helpers', () => {
   });
 
   describe('simulateContractCall & readContract', () => {
+    it('coalesces ten identical reads and partitions by arguments, network and caller', async () => {
+      const simulateTransaction = vi.fn().mockResolvedValue({
+        id: '1',
+        latestLedger: 1000,
+        minResourceFee: '1234',
+        transactionData: {},
+        result: { retval: jsToScVal(500n, 'i128'), auth: [] },
+      });
+      const request = {
+        contractId: validContractId,
+        method: 'balance',
+        network: 'testnet' as const,
+        server: { simulateTransaction } as unknown as rpc.Server,
+        cache: new LoomRequestCache(),
+      };
+      const read = () => readContract({ ...request, args: [jsToScVal(42, 'u32')] });
+      expect(await Promise.all(Array.from({ length: 10 }, read))).toEqual(Array(10).fill(500n));
+      await read();
+      expect(simulateTransaction).toHaveBeenCalledTimes(1);
+      const first = { ...request, args: [jsToScVal(42, 'u32')] };
+      await readContract({ ...first, args: [jsToScVal(43, 'u32')] });
+      await readContract({ ...first, method: 'total' });
+      await readContract({ ...first, contractId: StrKey.encodeContract(Buffer.alloc(32, 8)) });
+      await readContract({ ...first, network: 'mainnet' });
+      await readContract({ ...first, source: validAccount });
+      await readContract({ ...first, server: { simulateTransaction } as unknown as rpc.Server });
+      expect(simulateTransaction).toHaveBeenCalledTimes(7);
+    });
+
+    it('retries after a shared simulation failure without losing the error code', async () => {
+      const simulateTransaction = vi
+        .fn()
+        .mockResolvedValueOnce({
+          id: '3',
+          latestLedger: 1000,
+          error: 'HostError: Error(Contract, #4)',
+        })
+        .mockResolvedValue({
+          id: '4',
+          latestLedger: 1001,
+          minResourceFee: '1234',
+          transactionData: {},
+          result: { retval: jsToScVal(7, 'u32'), auth: [] },
+        });
+      const params = {
+        contractId: validContractId,
+        method: 'count',
+        network: 'testnet' as const,
+        server: { simulateTransaction } as unknown as rpc.Server,
+        cache: new LoomRequestCache(),
+      };
+      const failures = [readContract(params), readContract(params)];
+      await Promise.all(
+        failures.map((failure) =>
+          expect(failure).rejects.toMatchObject({
+            code: StellarErrorCode.SIMULATION_FAILED,
+          }),
+        ),
+      );
+      await expect(readContract(params)).resolves.toBe(7);
+      expect(simulateTransaction).toHaveBeenCalledTimes(2);
+    });
+
     it('decodes successful simulation return value', async () => {
       const mockServer = {
         simulateTransaction: vi.fn().mockResolvedValue({
