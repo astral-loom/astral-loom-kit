@@ -13,7 +13,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
-  NetworkName,
+  CustomNetworkName,
   SIMULATION_SOURCE_ACCOUNT,
   createSorobanServer,
   getNetwork,
@@ -43,7 +43,7 @@ export interface InvokeContractParams {
   args?: xdr.ScVal[];
   source: string;
   sourceSequence: string;
-  network: NetworkName;
+  network: CustomNetworkName;
   fee?: string;
   /** Transaction timeout in seconds. Defaults to 180s. */
   timeout?: number;
@@ -132,7 +132,7 @@ export function scValToJs<T = unknown>(val: xdr.ScVal): T {
 
 export interface SimulateContractParams {
   transaction: Transaction;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
 }
@@ -193,10 +193,12 @@ export interface ReadContractParams {
   contractId: string;
   method: string;
   args?: xdr.ScVal[];
-  network: NetworkName;
+  network: CustomNetworkName;
   source?: string;
   rpcUrl?: string;
   server?: rpc.Server;
+  /** Optional AbortSignal to cancel the read-only simulation. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -205,6 +207,10 @@ export interface ReadContractParams {
  */
 export async function readContract<T = unknown>(params: ReadContractParams): Promise<T> {
   try {
+    if (params.signal?.aborted) {
+      throw new Error('Soroban contract read was aborted.');
+    }
+
     const tx = buildInvokeContractTx({
       contractId: params.contractId,
       method: params.method,
@@ -220,6 +226,10 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
       rpcUrl: params.rpcUrl,
       server: params.server,
     });
+
+    if (params.signal?.aborted) {
+      throw new Error('Soroban contract read was aborted.');
+    }
 
     if (sim.status === 'restore') {
       throw new StellarKitError(
@@ -271,7 +281,7 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
 export interface SubmitAndPollParams {
   /** Signed Stellar transaction or base64 XDR envelope. */
   transaction: Transaction | string;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
   /** Polling interval in milliseconds. Defaults to 1000ms. */

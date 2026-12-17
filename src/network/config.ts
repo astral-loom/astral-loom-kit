@@ -2,12 +2,25 @@ import { Horizon, Networks, StrKey, rpc } from '@stellar/stellar-sdk';
 
 export type NetworkName = 'mainnet' | 'testnet' | 'futurenet';
 
+/**
+ * Built-in network names with strict TypeScript autocomplete, while also
+ * accepting registered custom network names (e.g. `'standalone'`, `'private-net'`).
+ */
+export type CustomNetworkName = NetworkName | (string & {});
+
 export interface NetworkConfig {
-  name: NetworkName;
+  name: CustomNetworkName;
   url: string;
   rpcUrl: string;
   networkPassphrase: string;
   friendbotUrl?: string;
+}
+
+export interface RegisterCustomNetworkOptions {
+  /** Explicitly allow overwriting built-in `mainnet`, `testnet`, or `futurenet` presets. Defaults to false. */
+  allowOverride?: boolean;
+  /** Explicitly opt in to plain HTTP endpoints (e.g. local Stellar Quickstart). Defaults to false. */
+  allowHttp?: boolean;
 }
 
 export interface NetworkOverrides {
@@ -74,18 +87,102 @@ export const NETWORK_PRESETS: Record<NetworkName, NetworkConfig> = {
 };
 
 /**
+ * Preset configuration for a local Stellar Quickstart standalone container
+ * (`Standalone Network ; February 2017`). Register with `{ allowHttp: true }`.
+ */
+export const STANDALONE_NETWORK_PRESET: NetworkConfig = {
+  name: 'standalone',
+  url: 'http://localhost:8000',
+  rpcUrl: 'http://localhost:8000/soroban/rpc',
+  networkPassphrase: Networks.STANDALONE,
+  friendbotUrl: 'http://localhost:8000/friendbot',
+};
+
+interface CustomNetworkEntry {
+  config: NetworkConfig;
+  allowHttp: boolean;
+}
+
+const customNetworks = new Map<string, CustomNetworkEntry>();
+
+/**
+ * Registers a custom network configuration (e.g. local Stellar Quickstart or a private chain).
+ * Built-in presets (`mainnet`, `testnet`, `futurenet`) cannot be overwritten unless
+ * `options.allowOverride` is explicitly `true`.
+ */
+export function registerCustomNetwork(
+  name: string,
+  config: Omit<NetworkConfig, 'name'> & { name?: string },
+  options: RegisterCustomNetworkOptions = {},
+): NetworkConfig {
+  const normalizedName = name.trim();
+  if (!normalizedName) {
+    throw new Error('Custom network name must be a non-empty string.');
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(NETWORK_PRESETS, normalizedName) &&
+    options.allowOverride !== true
+  ) {
+    throw new Error(
+      `Cannot overwrite built-in network "${normalizedName}" without explicitly setting allowOverride: true.`,
+    );
+  }
+  if (!config.networkPassphrase || !config.networkPassphrase.trim()) {
+    throw new Error(`Network "${normalizedName}" must specify a non-empty networkPassphrase.`);
+  }
+
+  const allowHttp = options.allowHttp === true;
+  assertSecureEndpoint(config.url, allowHttp, 'Horizon endpoint');
+  assertSecureEndpoint(config.rpcUrl, allowHttp, 'Soroban RPC endpoint');
+  if (config.friendbotUrl) {
+    assertSecureEndpoint(config.friendbotUrl, allowHttp, 'Friendbot endpoint');
+  }
+
+  const stored: NetworkConfig = {
+    name: normalizedName,
+    url: config.url,
+    rpcUrl: config.rpcUrl,
+    networkPassphrase: config.networkPassphrase,
+    ...(config.friendbotUrl ? { friendbotUrl: config.friendbotUrl } : {}),
+  };
+
+  customNetworks.set(normalizedName, { config: stored, allowHttp });
+  return stored;
+}
+
+/**
+ * Removes a previously registered custom network (or built-in override).
+ * Returns `true` if the network was registered and removed, `false` otherwise.
+ */
+export function unregisterCustomNetwork(name: string): boolean {
+  return customNetworks.delete(name.trim());
+}
+
+/**
+ * Lists all available network names: built-in presets plus registered custom networks.
+ */
+export function listNetworks(): CustomNetworkName[] {
+  const names = new Set<CustomNetworkName>(Object.keys(NETWORK_PRESETS) as NetworkName[]);
+  for (const customName of customNetworks.keys()) {
+    names.add(customName);
+  }
+  return Array.from(names);
+}
+
+/**
  * Retrieves the network configuration for a given network name,
  * with optional custom Horizon or Soroban RPC URL overrides.
  */
-export function getNetwork(name: NetworkName, overrides?: NetworkOverrides): NetworkConfig {
-  const config = NETWORK_PRESETS[name];
+export function getNetwork(name: CustomNetworkName, overrides?: NetworkOverrides): NetworkConfig {
+  const customEntry = customNetworks.get(name);
+  const config = customEntry?.config ?? NETWORK_PRESETS[name as NetworkName];
   if (!config) {
     throw new Error(`Unknown network: ${String(name)}`);
   }
   if (!overrides) {
     return config;
   }
-  const allowHttp = overrides.allowHttp === true;
+  const allowHttp = overrides.allowHttp === true || customEntry?.allowHttp === true;
   const resolved: NetworkConfig = {
     ...config,
     ...(overrides.url ? { url: overrides.url } : {}),
@@ -100,32 +197,36 @@ export function getNetwork(name: NetworkName, overrides?: NetworkOverrides): Net
  * Returns a configured Horizon Server instance for the given network name.
  */
 export function switchNetwork(
-  name: NetworkName,
+  name: CustomNetworkName,
   customUrl?: string,
   allowHttp = false,
 ): Horizon.Server {
-  const overrides: NetworkOverrides = { allowHttp };
+  const customEntry = customNetworks.get(name);
+  const effectiveAllowHttp = allowHttp || customEntry?.allowHttp === true;
+  const overrides: NetworkOverrides = { allowHttp: effectiveAllowHttp };
   if (customUrl) {
     overrides.url = customUrl;
   }
   const config = getNetwork(name, overrides);
-  return new Horizon.Server(config.url, allowHttp ? { allowHttp: true } : undefined);
+  return new Horizon.Server(config.url, effectiveAllowHttp ? { allowHttp: true } : undefined);
 }
 
 /**
  * Returns a configured Soroban RPC Server instance for the given network name.
  */
 export function createSorobanServer(
-  name: NetworkName,
+  name: CustomNetworkName,
   customRpcUrl?: string,
   allowHttp = false,
 ): rpc.Server {
-  const overrides: NetworkOverrides = { allowHttp };
+  const customEntry = customNetworks.get(name);
+  const effectiveAllowHttp = allowHttp || customEntry?.allowHttp === true;
+  const overrides: NetworkOverrides = { allowHttp: effectiveAllowHttp };
   if (customRpcUrl) {
     overrides.rpcUrl = customRpcUrl;
   }
   const config = getNetwork(name, overrides);
-  return new rpc.Server(config.rpcUrl, allowHttp ? { allowHttp: true } : undefined);
+  return new rpc.Server(config.rpcUrl, effectiveAllowHttp ? { allowHttp: true } : undefined);
 }
 
 /**

@@ -1,3 +1,5 @@
+import { StrKey } from '@stellar/stellar-sdk';
+
 export enum StellarErrorCode {
   INSUFFICIENT_BALANCE = 'INSUFFICIENT_BALANCE',
   TRUSTLINE_NOT_ESTABLISHED = 'TRUSTLINE_NOT_ESTABLISHED',
@@ -28,6 +30,111 @@ export interface MappedError {
   originalError: unknown;
 }
 
+export const REDACTED_SECRET_PLACEHOLDER = '[REDACTED_STELLAR_SECRET]';
+
+const SECRET_SEED_PATTERN = /(?<![A-Z2-7])S[A-Z2-7]{55}(?![A-Z2-7])/g;
+
+/**
+ * Redacts valid Stellar Ed25519 secret seeds (`S[A-Z2-7]{55}`) from a string
+ * while leaving public keys (`G...`), contract IDs (`C...`), and other text intact.
+ */
+export function redactStellarSecrets(str: string): string {
+  if (!str) {
+    return str;
+  }
+  return str.replace(SECRET_SEED_PATTERN, (candidate) =>
+    StrKey.isValidEd25519SecretSeed(candidate) ? REDACTED_SECRET_PLACEHOLDER : candidate,
+  );
+}
+
+export interface HorizonResultCodes {
+  transaction?: string;
+  operations?: string[];
+}
+
+export interface SerializedStellarKitError {
+  name: string;
+  code: StellarErrorCode;
+  message: string;
+  isRetryable: boolean;
+  resultCodes?: HorizonResultCodes;
+  suggestedAction: string;
+}
+
+const RETRYABLE_ERROR_CODES = new Set<StellarErrorCode>([
+  StellarErrorCode.BAD_SEQUENCE,
+  StellarErrorCode.INSUFFICIENT_FEE,
+  StellarErrorCode.TX_EXPIRED,
+  StellarErrorCode.SIGNING_TIMEOUT,
+  StellarErrorCode.SIGNING_IN_PROGRESS,
+]);
+
+const SUGGESTED_ACTIONS: Record<StellarErrorCode, string> = {
+  [StellarErrorCode.INSUFFICIENT_BALANCE]:
+    'Fund the account with enough XLM or asset balance and try again.',
+  [StellarErrorCode.TRUSTLINE_NOT_ESTABLISHED]:
+    'Add a trustline for this asset before transacting.',
+  [StellarErrorCode.BAD_AUTH]: 'Verify the signing keypair or wallet account and sign again.',
+  [StellarErrorCode.TRANSACTION_MALFORMED]:
+    'Check the transaction parameters, operations, and XDR encoding.',
+  [StellarErrorCode.BAD_SEQUENCE]:
+    'Reload the account sequence number from Horizon and rebuild the transaction.',
+  [StellarErrorCode.INSUFFICIENT_FEE]: 'Increase the transaction fee and resubmit.',
+  [StellarErrorCode.TX_EXPIRED]: 'Rebuild the transaction with fresh timebounds and resubmit.',
+  [StellarErrorCode.NO_DESTINATION]:
+    'Verify the destination address or create the account first with createAccount.',
+  [StellarErrorCode.LINE_FULL]:
+    'Ask the recipient to raise their trustline limit or send a smaller amount.',
+  [StellarErrorCode.LOW_RESERVE]:
+    'Add more XLM to cover the account minimum base reserve requirement.',
+  [StellarErrorCode.NOT_AUTHORIZED]:
+    'Request asset issuer authorization for this account before transacting.',
+  [StellarErrorCode.WALLET_NOT_INSTALLED]:
+    'Install or enable the requested Stellar wallet extension and retry.',
+  [StellarErrorCode.USER_REJECTED]: 'Prompt the user to approve the request in their wallet.',
+  [StellarErrorCode.SIMULATION_FAILED]:
+    'Inspect the contract method arguments and state, then re-simulate.',
+  [StellarErrorCode.RESOURCE_EXHAUSTED]:
+    'Reduce contract execution footprint or split the operation into smaller calls.',
+  [StellarErrorCode.RESTORE_REQUIRED]:
+    'Restore archived Soroban ledger entries before invoking the contract.',
+  [StellarErrorCode.TRANSACTION_TOO_LARGE]:
+    'Reduce the number of operations or payload size in the transaction.',
+  [StellarErrorCode.FOOTPRINT_LIMIT_EXCEEDED]:
+    'Reduce the number of ledger entries accessed in a single Soroban invocation.',
+  [StellarErrorCode.SIGNING_TIMEOUT]: 'Retry the signing request and confirm in the wallet.',
+  [StellarErrorCode.SIGNING_IN_PROGRESS]:
+    'Wait for the active signing request to finish before starting another.',
+  [StellarErrorCode.UNKNOWN_ERROR]: 'Inspect the error details and retry if appropriate.',
+};
+
+function extractResultCodes(originalError: unknown): HorizonResultCodes | undefined {
+  if (!isObject(originalError)) {
+    return undefined;
+  }
+  if (typeof originalError.getResultCodes === 'function') {
+    try {
+      const codes = originalError.getResultCodes();
+      if (codes && (codes.transaction || codes.operations)) {
+        return {
+          ...(codes.transaction ? { transaction: codes.transaction } : {}),
+          ...(codes.operations ? { operations: [...codes.operations] } : {}),
+        };
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  const extrasCodes = originalError.response?.data?.extras?.result_codes;
+  if (extrasCodes && (extrasCodes.transaction || extrasCodes.operations)) {
+    return {
+      ...(extrasCodes.transaction ? { transaction: extrasCodes.transaction } : {}),
+      ...(extrasCodes.operations ? { operations: [...extrasCodes.operations] } : {}),
+    };
+  }
+  return undefined;
+}
+
 /**
  * Typed Error subclass returned and thrown by Astral Loom Kit helpers.
  * Preserves `instanceof Error`, stack traces, and structured Stellar error codes.
@@ -35,19 +142,42 @@ export interface MappedError {
 export class StellarKitError extends Error implements MappedError {
   public readonly code: StellarErrorCode;
   public readonly originalError: unknown;
+  public readonly isRetryable: boolean;
+  public readonly resultCodes?: HorizonResultCodes;
+  public readonly suggestedAction: string;
 
   constructor(code: StellarErrorCode, message: string, originalError?: unknown) {
-    super(message);
+    super(redactStellarSecrets(message));
     this.name = 'StellarKitError';
     this.code = code;
     this.originalError = originalError;
+    this.isRetryable = RETRYABLE_ERROR_CODES.has(code);
+    this.resultCodes = extractResultCodes(originalError);
+    this.suggestedAction = SUGGESTED_ACTIONS[code] ?? SUGGESTED_ACTIONS.UNKNOWN_ERROR;
     Object.setPrototypeOf(this, new.target.prototype);
   }
-}
 
-interface HorizonResultCodes {
-  transaction?: string;
-  operations?: string[];
+  /**
+   * Returns a structured, log-safe representation excluding `originalError`
+   * (preventing circular-reference crashes and accidental secret leakage).
+   */
+  public toJSON(): SerializedStellarKitError {
+    return {
+      name: this.name,
+      code: this.code,
+      message: redactStellarSecrets(this.message),
+      isRetryable: this.isRetryable,
+      ...(this.resultCodes ? { resultCodes: this.resultCodes } : {}),
+      suggestedAction: this.suggestedAction,
+    };
+  }
+
+  /**
+   * Returns a single-line JSON string safe for structured log aggregators.
+   */
+  public toSafeString(): string {
+    return JSON.stringify(this.toJSON());
+  }
 }
 
 interface PotentialErrorObject {
