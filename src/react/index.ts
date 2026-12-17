@@ -1,12 +1,5 @@
-export {
-  StellarContext,
-  StellarProvider,
-  useStellarContext,
-  type StellarContextValue,
-  type StellarProviderProps,
-  type WalletDescriptor,
-  type WalletManager,
-} from './context';
+export * from './StellarProvider';
+export type { WalletDescriptor, WalletManager } from './context';
 export {
   useWallet,
   type UseWalletOptions,
