@@ -21,13 +21,24 @@ export enum StellarErrorCode {
   FOOTPRINT_LIMIT_EXCEEDED = 'FOOTPRINT_LIMIT_EXCEEDED',
   SIGNING_TIMEOUT = 'SIGNING_TIMEOUT',
   SIGNING_IN_PROGRESS = 'SIGNING_IN_PROGRESS',
+  RATE_LIMITED = 'RATE_LIMITED',
+  NETWORK_TIMEOUT = 'NETWORK_TIMEOUT',
+  NETWORK_UNAVAILABLE = 'NETWORK_UNAVAILABLE',
+  RPC_ERROR = 'RPC_ERROR',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
+}
+
+export interface StellarKitErrorOptions {
+  isRetryable?: boolean;
+  retryAfterMs?: number;
 }
 
 export interface MappedError {
   code: StellarErrorCode;
   message: string;
   originalError: unknown;
+  isRetryable: boolean;
+  retryAfterMs?: number;
 }
 
 export const REDACTED_SECRET_PLACEHOLDER = '[REDACTED_STELLAR_SECRET]';
@@ -105,6 +116,14 @@ const SUGGESTED_ACTIONS: Record<StellarErrorCode, string> = {
   [StellarErrorCode.SIGNING_TIMEOUT]: 'Retry the signing request and confirm in the wallet.',
   [StellarErrorCode.SIGNING_IN_PROGRESS]:
     'Wait for the active signing request to finish before starting another.',
+  [StellarErrorCode.RATE_LIMITED]:
+    'Wait for the Retry-After window to elapse and retry with backoff.',
+  [StellarErrorCode.NETWORK_TIMEOUT]:
+    'Retry the request or switch to a healthier Horizon/RPC endpoint.',
+  [StellarErrorCode.NETWORK_UNAVAILABLE]:
+    'Check network connectivity or retry against a fallback endpoint.',
+  [StellarErrorCode.RPC_ERROR]:
+    'Inspect the JSON-RPC error payload and retry if the error is transient.',
   [StellarErrorCode.UNKNOWN_ERROR]: 'Inspect the error details and retry if appropriate.',
 };
 
@@ -145,13 +164,22 @@ export class StellarKitError extends Error implements MappedError {
   public readonly isRetryable: boolean;
   public readonly resultCodes?: HorizonResultCodes;
   public readonly suggestedAction: string;
+  public readonly retryAfterMs?: number;
 
-  constructor(code: StellarErrorCode, message: string, originalError?: unknown) {
+  constructor(
+    code: StellarErrorCode,
+    message: string,
+    originalError?: unknown,
+    options?: StellarKitErrorOptions,
+  ) {
     super(redactStellarSecrets(message));
     this.name = 'StellarKitError';
     this.code = code;
     this.originalError = originalError;
-    this.isRetryable = RETRYABLE_ERROR_CODES.has(code);
+    this.isRetryable = options?.isRetryable ?? RETRYABLE_ERROR_CODES.has(code);
+    if (options?.retryAfterMs !== undefined) {
+      this.retryAfterMs = options.retryAfterMs;
+    }
     this.resultCodes = extractResultCodes(originalError);
     this.suggestedAction = SUGGESTED_ACTIONS[code] ?? SUGGESTED_ACTIONS.UNKNOWN_ERROR;
     Object.setPrototypeOf(this, new.target.prototype);
@@ -180,7 +208,20 @@ export class StellarKitError extends Error implements MappedError {
   }
 }
 
+type HeaderBag = { get?: (name: string) => string | null | undefined } | Record<string, unknown>;
+
+interface JsonRpcErrorPayload {
+  code: number;
+  message?: unknown;
+  data?: unknown;
+}
+
 interface PotentialErrorObject {
+  name?: unknown;
+  code?: unknown;
+  status?: unknown;
+  statusCode?: unknown;
+  headers?: HeaderBag;
   message?: unknown;
   error?: unknown;
   restorePreamble?: unknown;
@@ -188,10 +229,14 @@ interface PotentialErrorObject {
   result?: { error?: unknown };
   getResultCodes?: () => HorizonResultCodes | undefined;
   response?: {
+    status?: unknown;
+    statusCode?: unknown;
+    headers?: HeaderBag;
     data?: {
       status?: number;
       title?: string;
       detail?: string;
+      error?: unknown;
       extras?: {
         result_codes?: HorizonResultCodes;
       };
@@ -201,6 +246,190 @@ interface PotentialErrorObject {
 
 function isObject(value: unknown): value is PotentialErrorObject {
   return typeof value === 'object' && value !== null;
+}
+
+function extractHeaderValue(headers: HeaderBag | undefined, targetName: string): string | null {
+  if (!headers || typeof headers !== 'object') {
+    return null;
+  }
+  if (typeof (headers as { get?: unknown }).get === 'function') {
+    const val = (headers as { get: (name: string) => string | null | undefined }).get(targetName);
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+  }
+  const lowerTarget = targetName.toLowerCase();
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (key.toLowerCase() === lowerTarget) {
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        return String(value);
+      }
+      if (Array.isArray(value) && typeof value[0] === 'string' && value[0].trim()) {
+        return value[0].trim();
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Parses an HTTP `Retry-After` header value (delta-seconds or HTTP-date)
+ * into a non-negative delay in milliseconds.
+ */
+export function parseRetryAfterMs(
+  headerValue: string | number | null | undefined,
+): number | undefined {
+  if (headerValue === null || headerValue === undefined) {
+    return undefined;
+  }
+  if (typeof headerValue === 'number') {
+    if (!Number.isFinite(headerValue) || headerValue < 0) {
+      return undefined;
+    }
+    return Math.round(headerValue * 1000);
+  }
+  const trimmed = headerValue.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.round(seconds * 1000);
+    }
+    return undefined;
+  }
+  const parsedDateMs = Date.parse(trimmed);
+  if (!Number.isNaN(parsedDateMs)) {
+    return Math.max(0, parsedDateMs - Date.now());
+  }
+  return undefined;
+}
+
+function extractHttpStatus(error: PotentialErrorObject): number | undefined {
+  const candidates = [
+    error.response?.status,
+    error.response?.statusCode,
+    error.response?.data?.status,
+    error.status,
+    error.statusCode,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 100) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function extractJsonRpcError(error: PotentialErrorObject): JsonRpcErrorPayload | null {
+  const candidates: unknown[] = [error, error.error, error.response?.data?.error];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'object' && candidate !== null) {
+      const rec = candidate as Record<string, unknown>;
+      if (
+        typeof rec.code === 'number' &&
+        Number.isInteger(rec.code) &&
+        rec.code <= -32000 &&
+        rec.code >= -32768
+      ) {
+        return {
+          code: rec.code,
+          message: rec.message,
+          data: rec.data,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function mapTransportOrRpcError(error: PotentialErrorObject): StellarKitError | null {
+  // 1. Timeout / AbortError detection
+  const name = typeof error.name === 'string' ? error.name : '';
+  const errCode = typeof error.code === 'string' ? error.code : '';
+  if (
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    errCode === 'ECONNABORTED' ||
+    errCode === 'ETIMEDOUT'
+  ) {
+    const msg =
+      typeof error.message === 'string' && error.message.trim()
+        ? error.message.trim()
+        : 'Network request timed out.';
+    return new StellarKitError(StellarErrorCode.NETWORK_TIMEOUT, msg, error, {
+      isRetryable: true,
+    });
+  }
+
+  // 2. HTTP status codes (429, 502, 503, 504)
+  const httpStatus = extractHttpStatus(error);
+  if (httpStatus === 429) {
+    const retryAfterHeader =
+      extractHeaderValue(error.response?.headers, 'retry-after') ??
+      extractHeaderValue(error.headers, 'retry-after');
+    const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+    return new StellarKitError(
+      StellarErrorCode.RATE_LIMITED,
+      'Rate limit exceeded by Stellar endpoint. Please retry later.',
+      error,
+      { isRetryable: true, retryAfterMs },
+    );
+  }
+  if (httpStatus === 504) {
+    return new StellarKitError(
+      StellarErrorCode.NETWORK_TIMEOUT,
+      'Stellar endpoint timed out (HTTP 504).',
+      error,
+      { isRetryable: true },
+    );
+  }
+  if (httpStatus === 502 || httpStatus === 503) {
+    return new StellarKitError(
+      StellarErrorCode.NETWORK_UNAVAILABLE,
+      `Stellar endpoint is temporarily unavailable (HTTP ${httpStatus}).`,
+      error,
+      { isRetryable: true },
+    );
+  }
+
+  // 3. JSON-RPC 2.0 error payloads (-32768..-32000)
+  const rpcError = extractJsonRpcError(error);
+  if (rpcError) {
+    const rpcMessage =
+      typeof rpcError.message === 'string' && rpcError.message.trim()
+        ? rpcError.message.trim()
+        : `JSON-RPC error ${rpcError.code}`;
+    // Server/internal RPC errors (-32603, -32000..-32099) may be transient; invalid request/params are not
+    const isRetryable =
+      rpcError.code === -32603 || (rpcError.code <= -32000 && rpcError.code >= -32099);
+    return new StellarKitError(
+      StellarErrorCode.RPC_ERROR,
+      `Soroban JSON-RPC error (${rpcError.code}): ${rpcMessage}`,
+      error,
+      { isRetryable },
+    );
+  }
+
+  // 4. Low-level network errors (Node / Fetch)
+  if (
+    errCode === 'ECONNREFUSED' ||
+    errCode === 'ENOTFOUND' ||
+    errCode === 'ECONNRESET' ||
+    errCode === 'EAI_AGAIN'
+  ) {
+    const msg =
+      typeof error.message === 'string' && error.message.trim()
+        ? error.message.trim()
+        : `Network endpoint unavailable (${errCode}).`;
+    return new StellarKitError(StellarErrorCode.NETWORK_UNAVAILABLE, msg, error, {
+      isRetryable: true,
+    });
+  }
+
+  return null;
 }
 
 function mapResultCodes(
@@ -506,7 +735,13 @@ export function mapStellarError(error: unknown): StellarKitError {
     }
   }
 
-  // 4. Check Horizon HTTP response errors
+  // 4. Check HTTP 429/502/503/504, timeout/abort errors, and JSON-RPC 2.0 payloads
+  const transportMapped = mapTransportOrRpcError(error);
+  if (transportMapped) {
+    return transportMapped;
+  }
+
+  // 5. Check Horizon HTTP response errors
   if (error.response?.data) {
     const data = error.response.data;
     if (data.extras?.result_codes) {

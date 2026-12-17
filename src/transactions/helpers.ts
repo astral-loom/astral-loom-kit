@@ -9,6 +9,7 @@ import {
 } from '@stellar/stellar-sdk';
 import { getNetwork, CustomNetworkName } from '../network';
 import { mapStellarError } from '../errors';
+import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
 
 /** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
@@ -279,6 +280,8 @@ export interface BuildAndSignTransactionParams {
   adapter: WalletAdapter;
   /** Target Stellar network for signing. */
   network: CustomNetworkName;
+  /** Optional observability lifecycle hooks. */
+  hooks?: StellarKitHooks;
 }
 
 export interface BuildAndSignResult {
@@ -293,6 +296,8 @@ export interface BuildAndSignResult {
 export async function buildAndSignTransaction(
   params: BuildAndSignTransactionParams,
 ): Promise<BuildAndSignResult> {
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
   try {
     const { build, adapter, network } = params;
     // Validate network upfront before invoking builder or wallet prompt
@@ -301,6 +306,15 @@ export async function buildAndSignTransaction(
     const signedXdr = await adapter.signTransaction(transaction, network);
     return { transaction, signedXdr };
   } catch (error) {
-    throw mapStellarError(error);
+    const mapped = mapStellarError(error);
+    if (hooks?.onError) {
+      invokeHookSafely(hooks.onError, {
+        network: params.network,
+        operation: 'buildAndSignTransaction',
+        error: mapped,
+        durationMs: Date.now() - startTime,
+      });
+    }
+    throw mapped;
   }
 }

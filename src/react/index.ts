@@ -1,3 +1,5 @@
+export * from './StellarProvider';
+
 export {
   useAccountBalance,
   clearAccountBalanceCache,
