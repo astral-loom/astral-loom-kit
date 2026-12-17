@@ -42,3 +42,43 @@ We welcome contributions to `astral-loom-kit`! Please follow these guidelines to
 ## Adding Wallet Adapters
 
 To add support for another Stellar wallet, implement the `WalletAdapter` interface in `src/wallets/adapters.ts`, place the implementation in its own file (`src/wallets/<wallet>.ts`) with full unit tests (`src/wallets/<wallet>.test.ts`), and export it from `src/wallets/index.ts`.
+
+## Performance Benchmarks
+
+High-throughput benchmarks live in `src/__benchmarks__/core.bench.ts` and are excluded from `npm test` so normal test runs stay fast.
+
+### Running Benchmarks
+
+Requires Node.js >= 22:
+
+```bash
+npm run bench
+```
+
+### Baseline Numbers (Apple Silicon, Node.js v24.22.1)
+
+| Benchmark | Throughput (`ops/sec`) | `p99` (ms) |
+| --- | ---: | ---: |
+| `buildPayment` (single XLM payment) | ~25,245 | 0.1396 |
+| `buildBatchPayment` (100 operations) | ~657 | 2.2321 |
+| `jsToScVal` (`i128`) | ~2,400,575 | 0.0008 |
+| `scValToJs` (`i128`) | ~1,908,717 | 0.0007 |
+| `jsToScVal` (`address`) | ~247,712 | 0.0087 |
+| `scValToJs` (`address`) | ~150,292 | 0.0144 |
+| `jsToScVal` + `scValToJs` (nested round-trip) | ~67,503 | 0.0615 |
+| `scValToJs` (pre-encoded nested) | ~216,900 | 0.0158 |
+| `mapStellarError` (Horizon `result_codes`) | ~83,827 | 0.0255 |
+| `mapStellarError` (Soroban simulation error) | ~83,241 | 0.0187 |
+| `mapStellarError` (fallback `Error` message) | ~81,017 | 0.0192 |
+| `validatePreSubmissionTx` (single payment XDR) | ~164,782 | 0.0147 |
+| `validatePreSubmissionTx` (100-op batch XDR) | ~7,916 | 0.2265 |
+
+### Profiling
+
+To capture a V8 CPU profile for hotspot analysis:
+
+```bash
+NODE_OPTIONS="--cpu-prof" npm run bench
+```
+
+Load the generated `*.cpuprofile` file in Chrome DevTools (**Performance** tab) or `speedscope` to inspect flamegraphs.
