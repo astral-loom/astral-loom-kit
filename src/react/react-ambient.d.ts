@@ -18,6 +18,9 @@ declare module 'react' {
     Provider: (props: { value: T; children?: ReactNode }) => ReactElement | null;
     displayName?: string;
   }
+  export interface MutableRefObject<T> {
+    current: T;
+  }
   export function createContext<T>(defaultValue: T): Context<T>;
   export function useContext<T>(context: Context<T>): T;
   export function useState<S>(initialState: S | (() => S)): [S, Dispatch<SetStateAction<S>>];
@@ -30,7 +33,7 @@ declare module 'react' {
   export function useMemo<T>(factory: () => T, deps: DependencyList): T;
   export function createElement<P extends Record<string, unknown>>(
     type: unknown,
-    props: P | null,
+    props?: P | null,
     ...children: ReactNode[]
   ): ReactElement<P>;
 }
