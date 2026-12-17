@@ -25,6 +25,12 @@
       "require": {
         "types": "./dist/react.d.ts",
         "default": "./dist/react.js"
+        "types": "./dist/react/index.d.mts",
+        "default": "./dist/react/index.mjs"
+      },
+      "require": {
+        "types": "./dist/react/index.d.ts",
+        "default": "./dist/react/index.js"
       }
     }
   },
