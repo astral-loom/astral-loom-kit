@@ -294,4 +294,131 @@ describe('mapStellarError', () => {
     const emptyMessage = mapStellarError({ message: '', error: 'Insufficient balance' });
     expect(emptyMessage.code).toBe(StellarErrorCode.INSUFFICIENT_BALANCE);
   });
+
+  it('populates isRetryable, suggestedAction, and preserves Horizon resultCodes', () => {
+    const badSeq = mapStellarError({
+      response: {
+        data: {
+          extras: { result_codes: { transaction: 'tx_bad_seq' } },
+        },
+      },
+    });
+    expect(badSeq.isRetryable).toBe(true);
+    expect(badSeq.resultCodes).toEqual({ transaction: 'tx_bad_seq' });
+    expect(badSeq.suggestedAction).toBeTruthy();
+
+    const badAuth = mapStellarError({
+      response: {
+        data: {
+          extras: { result_codes: { transaction: 'tx_bad_auth' } },
+        },
+      },
+    });
+    expect(badAuth.isRetryable).toBe(false);
+    expect(badAuth.resultCodes).toEqual({ transaction: 'tx_bad_auth' });
+    expect(badAuth.suggestedAction).toBeTruthy();
+
+    const userRejected = mapStellarError(new Error('User rejected request'));
+    expect(userRejected.isRetryable).toBe(false);
+    expect(userRejected.suggestedAction).toBeTruthy();
+  });
+
+  it('marks HTTP 429 rate-limit errors as retryable and parses Retry-After header', () => {
+    const rateLimited = mapStellarError({
+      response: {
+        status: 429,
+        headers: { 'retry-after': '15' },
+        data: { status: 429, detail: 'Too many requests' },
+      },
+    });
+    expect(rateLimited.isRetryable).toBe(true);
+    expect(rateLimited.retryAfterMs).toBe(15000);
+    expect(rateLimited.suggestedAction).toBeTruthy();
+  });
+
+  it('maintains StellarKitError constructor backward compatibility and supports meta overrides', () => {
+    const legacy = new StellarKitError(StellarErrorCode.INSUFFICIENT_FEE, 'Fee too low', 'orig');
+    expect(legacy.isRetryable).toBe(true);
+    expect(legacy.suggestedAction).toBeTruthy();
+    expect(legacy.originalError).toBe('orig');
+
+    const withMeta = new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'Transient', null, {
+      isRetryable: true,
+      retryAfterMs: 3000,
+      suggestedAction: 'Custom retry advice',
+    });
+    expect(withMeta.isRetryable).toBe(true);
+    expect(withMeta.retryAfterMs).toBe(3000);
+    expect(withMeta.suggestedAction).toBe('Custom retry advice');
+  });
+
+  it('maps HTTP 429 rate limits and parses numeric and HTTP-date Retry-After headers', () => {
+    const numericRetry = mapStellarError({
+      response: {
+        status: 429,
+        headers: { 'Retry-After': '12' },
+      },
+    });
+    expect(numericRetry.code).toBe(StellarErrorCode.RATE_LIMITED);
+    expect(numericRetry.isRetryable).toBe(true);
+    expect(numericRetry.retryAfterMs).toBe(12_000);
+
+    const futureDate = new Date(Date.now() + 30_000).toUTCString();
+    const headersObj = new Headers({ 'retry-after': futureDate });
+    const dateRetry = mapStellarError({
+      status: 429,
+      headers: headersObj,
+    });
+    expect(dateRetry.code).toBe(StellarErrorCode.RATE_LIMITED);
+    expect(dateRetry.isRetryable).toBe(true);
+    expect(dateRetry.retryAfterMs).toBeGreaterThan(20_000);
+    expect(dateRetry.retryAfterMs).toBeLessThanOrEqual(31_000);
+  });
+
+  it('maps HTTP 504, AbortError, and TimeoutError to NETWORK_TIMEOUT with isRetryable: true', () => {
+    const http504 = mapStellarError({ response: { status: 504 } });
+    expect(http504.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(http504.isRetryable).toBe(true);
+
+    const abortErr = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    const mappedAbort = mapStellarError(abortErr);
+    expect(mappedAbort.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(mappedAbort.isRetryable).toBe(true);
+
+    const timeoutErr = Object.assign(new Error('Request timed out'), { name: 'TimeoutError' });
+    const mappedTimeout = mapStellarError(timeoutErr);
+    expect(mappedTimeout.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(mappedTimeout.isRetryable).toBe(true);
+  });
+
+  it('maps HTTP 502/503 and low-level network errors to NETWORK_UNAVAILABLE with isRetryable: true', () => {
+    const http502 = mapStellarError({ response: { status: 502 } });
+    expect(http502.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(http502.isRetryable).toBe(true);
+
+    const http503 = mapStellarError({ status: 503 });
+    expect(http503.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(http503.isRetryable).toBe(true);
+
+    const connRefused = mapStellarError({ code: 'ECONNREFUSED', message: 'connect ECONNREFUSED' });
+    expect(connRefused.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(connRefused.isRetryable).toBe(true);
+  });
+
+  it('maps JSON-RPC 2.0 error payloads (-32600..-32603, -32000) to RPC_ERROR', () => {
+    const invalidParams = mapStellarError({
+      error: { code: -32602, message: 'Invalid params: missing transaction' },
+    });
+    expect(invalidParams.code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(invalidParams.isRetryable).toBe(false);
+    expect(invalidParams.message).toContain('-32602');
+    expect(invalidParams.message).toContain('Invalid params');
+
+    const internalError = mapStellarError({
+      code: -32603,
+      message: 'Internal error',
+    });
+    expect(internalError.code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(internalError.isRetryable).toBe(true);
+  });
 });
