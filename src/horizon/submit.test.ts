@@ -163,7 +163,7 @@ describe('submitClassicTxWithRetry', () => {
         maxPollAttempts: 2,
       }),
     ).rejects.toMatchObject({
-      code: StellarErrorCode.UNKNOWN_ERROR,
+      code: StellarErrorCode.NETWORK_TIMEOUT,
       isRetryable: true,
     });
 

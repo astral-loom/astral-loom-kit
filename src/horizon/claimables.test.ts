@@ -219,7 +219,7 @@ describe('fetchClaimableBalances', () => {
         server: mockServer,
       }),
     ).rejects.toMatchObject({
-      code: StellarErrorCode.UNKNOWN_ERROR,
+      code: StellarErrorCode.NETWORK_UNAVAILABLE,
       isRetryable: true,
     });
   });
