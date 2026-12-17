@@ -96,6 +96,37 @@ describe('FreighterAdapter (integration)', () => {
         'Freighter is not installed or not available.',
       );
     });
+
+    it('maps string errors and missing error messages from the extension', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.requestAccess.mockResolvedValueOnce({
+        address: '',
+        error: 'User denied access',
+      });
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+        message: 'User denied access',
+      });
+
+      freighter.requestAccess.mockResolvedValueOnce({
+        address: '',
+        error: { code: -1 },
+      });
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.UNKNOWN_ERROR,
+        message: 'Freighter wallet request failed.',
+      });
+    });
+
+    it('rejects with a clear error when the extension returns no address', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.requestAccess.mockResolvedValue({ address: '' });
+
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.UNKNOWN_ERROR,
+        message: 'Freighter did not return a public key.',
+      });
+    });
   });
 
   describe('signTransaction()', () => {
@@ -151,6 +182,19 @@ describe('FreighterAdapter (integration)', () => {
       await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
         code: StellarErrorCode.USER_REJECTED,
         message: 'User declined to sign the transaction',
+      });
+    });
+
+    it('maps string errors returned while signing', async () => {
+      freighter.signTransaction.mockResolvedValue({
+        signedTxXdr: '',
+        error: 'User denied signing',
+      });
+      const tx = buildTransaction(Networks.TESTNET);
+
+      await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+        message: 'User denied signing',
       });
     });
 
@@ -221,7 +265,17 @@ describe('FreighterAdapter (integration)', () => {
       freighter.getAddress.mockResolvedValue({ address: '' });
       await expect(adapter.getPublicKey()).resolves.toBeNull();
 
+      freighter.getAddress.mockResolvedValue({ address: '', error: 'Locked' });
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
+
       freighter.isConnected.mockResolvedValue({ isConnected: false });
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
+    });
+
+    it('getPublicKey() returns null when the extension call throws', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.getAddress.mockRejectedValue(new Error('Extension disconnected'));
+
       await expect(adapter.getPublicKey()).resolves.toBeNull();
     });
 

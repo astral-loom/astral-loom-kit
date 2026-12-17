@@ -198,6 +198,22 @@ describe('Transaction Helpers', () => {
       expect(tx.operations[0].type).toBe('pathPaymentStrictReceive');
     });
 
+    it('defaults to an empty path when path is omitted', () => {
+      const tx = buildPathPayment({
+        source,
+        sourceSequence: '99',
+        sendAssetCode: 'XLM',
+        sendMax: '50',
+        destination,
+        destAssetCode: 'XLM',
+        destAmount: '10',
+        network: 'testnet',
+      });
+
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('pathPaymentStrictReceive');
+    });
+
     it('throws StellarKitError for unknown network', () => {
       expect(() =>
         buildPathPayment({

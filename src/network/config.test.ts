@@ -143,4 +143,25 @@ describe('Network Configuration', () => {
       'Friendbot funding failed (400): already funded',
     );
   });
+
+  it('reports friendbot unavailability on mainnet and falls back to statusText when the body cannot be read', async () => {
+    const validKey = Keypair.random().publicKey();
+
+    await expect(fundTestnetAccount(validKey, 'mainnet' as 'testnet')).rejects.toThrow(
+      'Friendbot is not available on mainnet',
+    );
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      text: async () => {
+        throw new Error('body unavailable');
+      },
+    } as unknown as Response);
+
+    await expect(fundTestnetAccount(validKey, 'testnet')).rejects.toThrow(
+      'Friendbot funding failed (500): Internal Server Error',
+    );
+  });
 });

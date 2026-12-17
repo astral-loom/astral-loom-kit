@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint src/",
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
@@ -49,9 +50,9 @@
     "node": ">=22.0.0"
   },
   "peerDependencies": {
-    "@stellar/stellar-sdk": ">=17.0.0",
     "@albedo-link/intent": ">=0.13.0",
-    "@stellar/freighter-api": ">=6.0.0"
+    "@stellar/freighter-api": ">=6.0.0",
+    "@stellar/stellar-sdk": ">=17.0.0"
   },
   "peerDependenciesMeta": {
     "@albedo-link/intent": {
@@ -67,6 +68,7 @@
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.4.0",
     "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.9.1",
     "prettier": "^3.9.10",
     "tsup": "^8.5.1",
