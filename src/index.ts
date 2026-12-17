@@ -4,4 +4,5 @@ export * from './transactions';
 export * from './wallets';
 export * from './soroban';
 export * from './storage';
+export * from './security';
 export * from './assets/registry';

@@ -1,8 +1,20 @@
+import {
+  DEFAULT_MAX_NESTING_DEPTH,
+  guardJsonNestingDepth,
+  isUnsafeKey,
+  stripUnsafeKeys,
+} from '../security/sanitize';
+
 /**
  * Tag used to represent BigInt values in serialized JSON.
  * Objects with this exact single key are converted back to BigInt on parse.
  */
 export const KIT_BIGINT_TAG = '__kitBigInt__';
+
+export interface ParseKitJsonOptions {
+  /** Maximum permitted JSON nesting depth. Defaults to `DEFAULT_MAX_NESTING_DEPTH` (32). */
+  maxDepth?: number;
+}
 
 interface TaggedBigInt {
   [KIT_BIGINT_TAG]: string;
@@ -31,10 +43,17 @@ export function serializeKitJson(value: unknown, space?: number | string): strin
 
 /**
  * Parses JSON produced by `serializeKitJson` and restores tagged BigInt
- * placeholders back into native `bigint` values.
+ * placeholders back into native `bigint` values while guarding against
+ * prototype pollution and excessively nested payloads.
  */
-export function parseKitJson<T = unknown>(json: string): T {
-  return JSON.parse(json, (_key, current: unknown) => {
+export function parseKitJson<T = unknown>(json: string, options: ParseKitJsonOptions = {}): T {
+  const maxDepth = options.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH;
+  guardJsonNestingDepth(json, maxDepth);
+
+  const parsed = JSON.parse(json, (key, current: unknown) => {
+    if (isUnsafeKey(key)) {
+      return undefined;
+    }
     if (!isTaggedBigInt(current)) {
       return current;
     }
@@ -44,4 +63,6 @@ export function parseKitJson<T = unknown>(json: string): T {
     }
     return BigInt(raw);
   }) as T;
+
+  return stripUnsafeKeys(parsed, { maxDepth });
 }

@@ -20,6 +20,13 @@ import {
 } from '../network';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
+import { verifyTransactionNetwork } from '../transactions/validation';
+import {
+  DEFAULT_MAX_NESTING_DEPTH,
+  guardNestingDepth,
+  isUnsafeKey,
+  safeAssignKey,
+} from '../security/sanitize';
 
 export type ScValTypeHint =
   | 'address'
@@ -37,6 +44,11 @@ export type ScValTypeHint =
   | 'i256'
   | 'void';
 
+export interface ScValDecodeOptions {
+  /** Maximum nesting depth allowed when decoding `ScVec` / `ScMap` values. Defaults to `32`. */
+  maxDepth?: number;
+}
+
 export interface InvokeContractParams {
   contractId: string;
   method: string;
@@ -48,6 +60,24 @@ export interface InvokeContractParams {
   /** Transaction timeout in seconds. Defaults to 180s. */
   timeout?: number;
   memo?: Memo;
+}
+
+function assertValidContractId(contractId: string): void {
+  if (typeof contractId !== 'string' || !StrKey.isValidContract(contractId)) {
+    throw new StellarKitError(
+      StellarErrorCode.TRANSACTION_MALFORMED,
+      `Invalid contractId "${String(contractId)}": expected a valid Stellar C... Soroban contract ID.`,
+    );
+  }
+}
+
+function assertValidSorobanSource(source: string): void {
+  if (typeof source !== 'string' || !StrKey.isValidEd25519PublicKey(source)) {
+    throw new StellarKitError(
+      StellarErrorCode.TRANSACTION_MALFORMED,
+      `Invalid source address "${String(source)}": Soroban transactions require a valid Stellar G... Ed25519 public key.`,
+    );
+  }
 }
 
 /**
@@ -68,11 +98,14 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
       memo,
     } = params;
 
-    if (!StrKey.isValidContract(contractId)) {
-      throw new Error(`Invalid Soroban contract ID: ${contractId}`);
-    }
-    if (!method || !method.trim()) {
-      throw new Error('Contract method name must be a non-empty string.');
+    assertValidContractId(contractId);
+    assertValidSorobanSource(source);
+
+    if (typeof method !== 'string' || !method.trim()) {
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        'Invalid method: contract method name must be a non-empty string.',
+      );
     }
 
     const networkConfig = getNetwork(network);
@@ -102,8 +135,16 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
 export function jsToScVal(val: unknown, type?: ScValTypeHint): xdr.ScVal {
   try {
     if (type === 'address') {
-      if (typeof val !== 'string') {
-        throw new Error('Address ScVal requires a Stellar G... or C... string.');
+      if (
+        typeof val !== 'string' ||
+        (!StrKey.isValidEd25519PublicKey(val) &&
+          !StrKey.isValidContract(val) &&
+          !StrKey.isValidMed25519PublicKey(val))
+      ) {
+        throw new StellarKitError(
+          StellarErrorCode.TRANSACTION_MALFORMED,
+          `Invalid address "${String(val)}": Address ScVal requires a valid Stellar G..., M..., or C... StrKey.`,
+        );
       }
       return new Address(val).toScVal();
     }
@@ -119,12 +160,49 @@ export function jsToScVal(val: unknown, type?: ScValTypeHint): xdr.ScVal {
   }
 }
 
+function safeDecodeScVal(val: xdr.ScVal, depth: number, maxDepth: number): unknown {
+  if (val.type === 'scvVec') {
+    guardNestingDepth(depth + 1, maxDepth, 'ScVal');
+    return (val.value ?? []).map((item) => safeDecodeScVal(item, depth + 1, maxDepth));
+  }
+
+  if (val.type === 'scvMap') {
+    guardNestingDepth(depth + 1, maxDepth, 'ScVal');
+    const result: Record<string, unknown> = {};
+    const seen = new Set<string>();
+
+    for (const entry of val.value ?? []) {
+      const decodedKey = safeDecodeScVal(entry.key, depth + 1, maxDepth);
+      const prop = String(decodedKey);
+      if (isUnsafeKey(prop)) {
+        continue;
+      }
+      if (seen.has(prop)) {
+        throw new StellarKitError(
+          StellarErrorCode.TRANSACTION_MALFORMED,
+          `ScMap has more than one key that converts to "${prop}".`,
+        );
+      }
+      seen.add(prop);
+      const decodedVal = safeDecodeScVal(entry.val, depth + 1, maxDepth);
+      safeAssignKey(result, prop, decodedVal);
+    }
+
+    return result;
+  }
+
+  return scValToNative(val);
+}
+
 /**
- * Decodes a Soroban `xdr.ScVal` back into its native JavaScript representation.
+ * Decodes a Soroban `xdr.ScVal` back into its native JavaScript representation
+ * while guarding against prototype pollution and excessively nested payloads.
  */
-export function scValToJs<T = unknown>(val: xdr.ScVal): T {
+export function scValToJs<T = unknown>(val: xdr.ScVal, options: ScValDecodeOptions = {}): T {
   try {
-    return scValToNative(val) as T;
+    const maxDepth = options.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH;
+    guardNestingDepth(0, maxDepth, 'ScVal');
+    return safeDecodeScVal(val, 0, maxDepth) as T;
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -298,16 +376,10 @@ export async function submitAndPollTx<T = unknown>(
 ): Promise<SubmitAndPollResult<T>> {
   try {
     const { network, rpcUrl, pollIntervalMs = 1000, maxAttempts = 30 } = params;
-    const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
+    // Validate network config and verify transaction passphrase before any RPC call
+    getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
+    const tx = verifyTransactionNetwork(params.transaction, network) as Transaction;
     const server = params.server ?? createSorobanServer(network, rpcUrl);
-
-    const tx =
-      typeof params.transaction === 'string'
-        ? (TransactionBuilder.fromXDR(
-            params.transaction,
-            networkConfig.networkPassphrase,
-          ) as Transaction)
-        : params.transaction;
 
     const sendResp = await server.sendTransaction(tx);
     if (sendResp.status === 'ERROR') {

@@ -1,5 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Keypair, Networks, StrKey, Transaction, rpc, xdr } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Keypair,
+  MuxedAccount,
+  Networks,
+  StrKey,
+  Transaction,
+  rpc,
+  xdr,
+} from '@stellar/stellar-sdk';
 import {
   buildInvokeContractTx,
   jsToScVal,
@@ -12,7 +21,9 @@ import {
 import { StellarErrorCode, StellarKitError } from '../errors';
 
 const validContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
-const validAccount = Keypair.random().publicKey();
+const validKeypair = Keypair.random();
+const validAccount = validKeypair.publicKey();
+const validMuxedAccount = new MuxedAccount(new Account(validAccount, '1'), '99').accountId();
 
 describe('Soroban Helpers', () => {
   describe('jsToScVal & scValToJs', () => {
@@ -252,6 +263,170 @@ describe('Soroban Helpers', () => {
           maxAttempts: 2,
         }),
       ).rejects.toMatchObject({ code: StellarErrorCode.TX_EXPIRED });
+    });
+
+    it('accepts matching passphrases across mainnet, testnet, and futurenet for Transaction and XDR (#162)', async () => {
+      for (const network of ['mainnet', 'testnet', 'futurenet'] as const) {
+        const tx = buildInvokeContractTx({
+          contractId: validContractId,
+          method: 'increment',
+          source: validAccount,
+          sourceSequence: '10',
+          network,
+        });
+        tx.sign(validKeypair);
+
+        const mockServer = {
+          sendTransaction: vi
+            .fn()
+            .mockResolvedValue({ status: 'PENDING', hash: `hash_${network}` }),
+          getTransaction: vi.fn().mockResolvedValue({
+            status: rpc.Api.GetTransactionStatus.SUCCESS,
+            ledger: 123,
+            returnValue: xdr.ScVal.scvU32(1),
+          }),
+        } as unknown as rpc.Server;
+
+        const resObj = await submitAndPollTx<number>({
+          transaction: tx,
+          network,
+          server: mockServer,
+          pollIntervalMs: 0,
+          maxAttempts: 2,
+        });
+        expect(resObj.hash).toBe(`hash_${network}`);
+
+        const resXdr = await submitAndPollTx<number>({
+          transaction: tx.toXDR(),
+          network,
+          server: mockServer,
+          pollIntervalMs: 0,
+          maxAttempts: 2,
+        });
+        expect(resXdr.hash).toBe(`hash_${network}`);
+      }
+    });
+
+    it('throws NETWORK_MISMATCH before RPC call when Transaction or signed XDR passphrase diverges (#162)', async () => {
+      const pairs = [
+        ['testnet', 'mainnet'],
+        ['mainnet', 'testnet'],
+        ['futurenet', 'testnet'],
+        ['mainnet', 'futurenet'],
+      ] as const;
+
+      for (const [builtNetwork, targetNetwork] of pairs) {
+        const tx = buildInvokeContractTx({
+          contractId: validContractId,
+          method: 'increment',
+          source: validAccount,
+          sourceSequence: '10',
+          network: builtNetwork,
+        });
+        tx.sign(validKeypair);
+
+        const mockServer = {
+          sendTransaction: vi.fn(),
+          getTransaction: vi.fn(),
+        } as unknown as rpc.Server;
+
+        await expect(
+          submitAndPollTx({
+            transaction: tx,
+            network: targetNetwork,
+            server: mockServer,
+          }),
+        ).rejects.toMatchObject({ code: StellarErrorCode.NETWORK_MISMATCH });
+
+        await expect(
+          submitAndPollTx({
+            transaction: tx.toXDR(),
+            network: targetNetwork,
+            server: mockServer,
+          }),
+        ).rejects.toMatchObject({ code: StellarErrorCode.NETWORK_MISMATCH });
+
+        expect(mockServer.sendTransaction).not.toHaveBeenCalled();
+      }
+    });
+
+    it('throws TRANSACTION_MALFORMED for malformed base64 XDR before RPC call (#162)', async () => {
+      const mockServer = {
+        sendTransaction: vi.fn(),
+      } as unknown as rpc.Server;
+
+      await expect(
+        submitAndPollTx({
+          transaction: 'NOT_BASE64_XDR',
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({ code: StellarErrorCode.TRANSACTION_MALFORMED });
+      expect(mockServer.sendTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Strict StrKey validation in Soroban helpers (#159)', () => {
+    it('rejects M... muxed source accounts upfront in buildInvokeContractTx with TRANSACTION_MALFORMED', () => {
+      expect(() =>
+        buildInvokeContractTx({
+          contractId: validContractId,
+          method: 'balance',
+          source: validMuxedAccount,
+          sourceSequence: '5',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+      try {
+        buildInvokeContractTx({
+          contractId: validContractId,
+          method: 'balance',
+          source: validMuxedAccount,
+          sourceSequence: '5',
+          network: 'testnet',
+        });
+      } catch (error) {
+        expect(error).toBeInstanceOf(StellarKitError);
+        expect((error as StellarKitError).code).toBe(StellarErrorCode.TRANSACTION_MALFORMED);
+        expect((error as StellarKitError).message).toContain('source');
+      }
+    });
+
+    it('fails fast with StellarKitError naming invalid contractId or source before RPC calls', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn(),
+      } as unknown as rpc.Server;
+
+      await expect(
+        readContract({
+          contractId: validAccount, // G... instead of C...
+          method: 'balance',
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.TRANSACTION_MALFORMED,
+        message: expect.stringContaining('contractId'),
+      });
+
+      await expect(
+        readContract({
+          contractId: validContractId,
+          method: 'balance',
+          source: validContractId, // C... instead of G.../M...
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.TRANSACTION_MALFORMED,
+        message: expect.stringContaining('source'),
+      });
+
+      expect(mockServer.simulateTransaction).not.toHaveBeenCalled();
+
+      expect(() => jsToScVal('INVALID_ADDR', 'address')).toThrow(StellarKitError);
+      expect(jsToScVal(validContractId, 'address').type).toBe('scvAddress');
+      expect(jsToScVal(validMuxedAccount, 'address').type).toBe('scvAddress');
     });
   });
 });
