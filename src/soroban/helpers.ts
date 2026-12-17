@@ -19,6 +19,7 @@ import {
   getNetwork,
 } from '../network';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
+import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
 
 export type ScValTypeHint =
@@ -135,6 +136,11 @@ export interface SimulateContractParams {
   network: NetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
+  hooks?: StellarKitHooks;
+  /** Optional metadata forwarded to observability hooks. */
+  contractId?: string;
+  /** Optional metadata forwarded to observability hooks. */
+  method?: string;
 }
 
 export type SimulateContractResult<T = unknown> =
@@ -159,6 +165,17 @@ export type SimulateContractResult<T = unknown> =
 export async function simulateContractCall<T = unknown>(
   params: SimulateContractParams,
 ): Promise<SimulateContractResult<T>> {
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
+  if (hooks?.onSimulationStart) {
+    invokeHookSafely(hooks.onSimulationStart, {
+      network: params.network,
+      contractId: params.contractId,
+      method: params.method,
+      timestamp: startTime,
+    });
+  }
+
   try {
     const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
     const simResponse = await server.simulateTransaction(params.transaction);
@@ -168,6 +185,16 @@ export async function simulateContractCall<T = unknown>(
     }
 
     if (rpc.Api.isSimulationRestore(simResponse)) {
+      if (hooks?.onSimulationEnd) {
+        invokeHookSafely(hooks.onSimulationEnd, {
+          network: params.network,
+          status: 'restore',
+          durationMs: Date.now() - startTime,
+          minResourceFee: simResponse.minResourceFee,
+          contractId: params.contractId,
+          method: params.method,
+        });
+      }
       return {
         status: 'restore',
         minResourceFee: simResponse.minResourceFee,
@@ -177,6 +204,16 @@ export async function simulateContractCall<T = unknown>(
     }
 
     const retval = simResponse.result?.retval;
+    if (hooks?.onSimulationEnd) {
+      invokeHookSafely(hooks.onSimulationEnd, {
+        network: params.network,
+        status: 'success',
+        durationMs: Date.now() - startTime,
+        minResourceFee: simResponse.minResourceFee,
+        contractId: params.contractId,
+        method: params.method,
+      });
+    }
     return {
       status: 'success',
       minResourceFee: simResponse.minResourceFee,
@@ -185,7 +222,29 @@ export async function simulateContractCall<T = unknown>(
       simulation: simResponse,
     };
   } catch (error) {
-    throw mapStellarError(error);
+    const mapped = mapStellarError(error);
+    if (hooks) {
+      const durationMs = Date.now() - startTime;
+      if (hooks.onSimulationEnd) {
+        invokeHookSafely(hooks.onSimulationEnd, {
+          network: params.network,
+          status: 'error',
+          durationMs,
+          contractId: params.contractId,
+          method: params.method,
+          error: mapped,
+        });
+      }
+      if (hooks.onError) {
+        invokeHookSafely(hooks.onError, {
+          network: params.network,
+          operation: 'simulateContractCall',
+          error: mapped,
+          durationMs,
+        });
+      }
+    }
+    throw mapped;
   }
 }
 
@@ -197,6 +256,7 @@ export interface ReadContractParams {
   source?: string;
   rpcUrl?: string;
   server?: rpc.Server;
+  hooks?: StellarKitHooks;
 }
 
 /**
@@ -219,6 +279,9 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
       network: params.network,
       rpcUrl: params.rpcUrl,
       server: params.server,
+      hooks: params.hooks,
+      contractId: params.contractId,
+      method: params.method,
     });
 
     if (sim.status === 'restore') {
@@ -238,6 +301,7 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
 export interface PrepareContractTxParams extends InvokeContractParams {
   rpcUrl?: string;
   server?: rpc.Server;
+  hooks?: StellarKitHooks;
 }
 
 /**
@@ -252,6 +316,9 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
       transaction: unsignedTx,
       network: params.network,
       server,
+      hooks: params.hooks,
+      contractId: params.contractId,
+      method: params.method,
     });
 
     if (sim.status === 'restore') {
@@ -278,6 +345,7 @@ export interface SubmitAndPollParams {
   pollIntervalMs?: number;
   /** Maximum number of poll attempts before timing out. Defaults to 30. */
   maxAttempts?: number;
+  hooks?: StellarKitHooks;
 }
 
 export interface SubmitAndPollResult<T = unknown> {
@@ -296,6 +364,10 @@ export interface SubmitAndPollResult<T = unknown> {
 export async function submitAndPollTx<T = unknown>(
   params: SubmitAndPollParams,
 ): Promise<SubmitAndPollResult<T>> {
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
+  let submittedHash: string | undefined;
+
   try {
     const { network, rpcUrl, pollIntervalMs = 1000, maxAttempts = 30 } = params;
     const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
@@ -318,11 +390,29 @@ export async function submitAndPollTx<T = unknown>(
       );
     }
 
+    submittedHash = sendResp.hash;
+    if (hooks?.onTxSubmitted) {
+      invokeHookSafely(hooks.onTxSubmitted, {
+        network,
+        hash: sendResp.hash,
+        timestamp: Date.now(),
+      });
+    }
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const statusResp = await server.getTransaction(sendResp.hash);
 
       if (statusResp.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         const returnValue = statusResp.returnValue;
+        if (hooks?.onTxConfirmed) {
+          invokeHookSafely(hooks.onTxConfirmed, {
+            network,
+            hash: sendResp.hash,
+            ledger: statusResp.ledger,
+            durationMs: Date.now() - startTime,
+            status: 'SUCCESS',
+          });
+        }
         return {
           hash: sendResp.hash,
           status: 'SUCCESS',
@@ -352,6 +442,16 @@ export async function submitAndPollTx<T = unknown>(
       sendResp,
     );
   } catch (error) {
-    throw mapStellarError(error);
+    const mapped = mapStellarError(error);
+    if (hooks?.onError) {
+      invokeHookSafely(hooks.onError, {
+        network: params.network,
+        operation: 'submitAndPollTx',
+        error: mapped,
+        durationMs: Date.now() - startTime,
+        hash: submittedHash,
+      });
+    }
+    throw mapped;
   }
 }
