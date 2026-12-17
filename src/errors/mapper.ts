@@ -158,6 +158,14 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: false,
     suggestedAction: 'Inspect the Soroban JSON-RPC error details and retry if transient.',
   },
+  [StellarErrorCode.ABORTED]: {
+    isRetryable: true,
+    suggestedAction: 'The request was aborted. Retry if the operation is still needed.',
+  },
+  [StellarErrorCode.INVALID_INPUT]: {
+    isRetryable: false,
+    suggestedAction: 'Validate the input parameters and try again.',
+  },
   [StellarErrorCode.UNKNOWN_ERROR]: {
     isRetryable: false,
     suggestedAction: 'Inspect the original error details and retry if the issue appears transient.',
