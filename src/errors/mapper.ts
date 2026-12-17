@@ -19,6 +19,9 @@ export enum StellarErrorCode {
   FOOTPRINT_LIMIT_EXCEEDED = 'FOOTPRINT_LIMIT_EXCEEDED',
   SIGNING_TIMEOUT = 'SIGNING_TIMEOUT',
   SIGNING_IN_PROGRESS = 'SIGNING_IN_PROGRESS',
+  NETWORK_TIMEOUT = 'NETWORK_TIMEOUT',
+  ABORTED = 'ABORTED',
+  INVALID_INPUT = 'INVALID_INPUT',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
 
@@ -326,6 +329,23 @@ function mapMessageFallback(message: string, originalError: unknown): StellarKit
 export function mapStellarError(error: unknown): StellarKitError {
   if (error instanceof StellarKitError) {
     return error;
+  }
+
+  if (error instanceof Error) {
+    if (error.name === 'AbortError') {
+      return new StellarKitError(
+        StellarErrorCode.ABORTED,
+        error.message || 'The request was aborted.',
+        error,
+      );
+    }
+    if (error.name === 'TimeoutError') {
+      return new StellarKitError(
+        StellarErrorCode.NETWORK_TIMEOUT,
+        error.message || 'The request timed out.',
+        error,
+      );
+    }
   }
 
   if (error === null || error === undefined) {
