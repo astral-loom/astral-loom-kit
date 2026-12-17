@@ -16,17 +16,27 @@ export interface WalletAdapter {
   signTransaction(transaction: Transaction, network: NetworkName): Promise<string>;
   /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
+  /** Optional hook to report the wallet's currently selected network passphrase or name */
+  getNetwork?(): Promise<string | null>;
   /** Optional hook to clear local adapter session state */
   disconnect?(): Promise<void> | void;
 }
 
 type FreighterError = string | { code?: number; message?: string };
 
+interface FreighterNetworkResponse {
+  network?: string;
+  networkPassphrase?: string;
+  error?: FreighterError;
+}
+
 interface FreighterModule {
   isConnected: () => Promise<{ isConnected: boolean; error?: FreighterError }>;
   isAllowed?: () => Promise<{ isAllowed: boolean; error?: FreighterError }>;
   requestAccess: () => Promise<{ address: string; error?: FreighterError }>;
   getAddress: () => Promise<{ address: string; error?: FreighterError }>;
+  getNetwork?: () => Promise<FreighterNetworkResponse>;
+  getNetworkDetails?: () => Promise<FreighterNetworkResponse>;
   signTransaction: (
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },
@@ -115,6 +125,21 @@ export class FreighterAdapter implements WalletAdapter {
       return Boolean(response.isConnected);
     } catch {
       return false;
+    }
+  }
+
+  async getNetwork(): Promise<string | null> {
+    try {
+      const freighter = await this.getFreighter();
+      const getNetwork = freighter.getNetwork ?? freighter.getNetworkDetails;
+      if (typeof getNetwork !== 'function') return null;
+      const response = await getNetwork.call(freighter);
+      if (response.error) {
+        throw new Error(extractFreighterError(response.error));
+      }
+      return response.networkPassphrase || response.network || null;
+    } catch (error) {
+      throw mapStellarError(error);
     }
   }
 }

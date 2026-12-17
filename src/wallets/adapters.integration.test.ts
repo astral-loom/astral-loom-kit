@@ -17,6 +17,7 @@ const freighter = vi.hoisted(() => ({
   isConnected: vi.fn(),
   requestAccess: vi.fn(),
   getAddress: vi.fn(),
+  getNetwork: vi.fn(),
   signTransaction: vi.fn(),
 }));
 
@@ -208,6 +209,31 @@ describe('FreighterAdapter (integration)', () => {
 
       freighter.signTransaction.mockResolvedValueOnce({ signedTxXdr: 'second_signed' });
       await expect(adapter.signTransaction(tx, 'testnet')).resolves.toBe('second_signed');
+    });
+  });
+
+  describe('network state', () => {
+    it('getNetwork() returns the passphrase or network name reported by the extension', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        network: 'TESTNET',
+        networkPassphrase: Networks.TESTNET,
+      });
+      await expect(adapter.getNetwork?.()).resolves.toBe(Networks.TESTNET);
+
+      freighter.getNetwork.mockResolvedValue({ network: 'FUTURENET' });
+      await expect(adapter.getNetwork?.()).resolves.toBe('FUTURENET');
+
+      freighter.getNetwork.mockResolvedValue({});
+      await expect(adapter.getNetwork?.()).resolves.toBeNull();
+    });
+
+    it('getNetwork() maps extension errors to StellarKitError', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        error: { code: -4, message: 'User denied network access' },
+      });
+      await expect(adapter.getNetwork?.()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+      });
     });
   });
 
