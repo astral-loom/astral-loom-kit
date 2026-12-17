@@ -1,6 +1,7 @@
 import { Transaction } from '@stellar/stellar-sdk';
 import { NetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
+import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 /**
  * Interface for Wallet Adapters.
@@ -43,6 +44,12 @@ function extractFreighterError(error: FreighterError): string {
 }
 
 export class FreighterAdapter implements WalletAdapter {
+  private readonly signingGuard: SigningGuard;
+
+  constructor(options: WalletAdapterOptions = {}) {
+    this.signingGuard = new SigningGuard(options);
+  }
+
   private async getFreighter(): Promise<FreighterModule> {
     const mod = await import('@stellar/freighter-api');
     return ((mod as unknown as { default?: FreighterModule }).default ||
@@ -85,14 +92,16 @@ export class FreighterAdapter implements WalletAdapter {
   async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
-      const freighter = await this.getFreighter();
-      const response = await freighter.signTransaction(transaction.toXDR(), {
-        networkPassphrase: networkConfig.networkPassphrase,
+      return await this.signingGuard.run(async () => {
+        const freighter = await this.getFreighter();
+        const response = await freighter.signTransaction(transaction.toXDR(), {
+          networkPassphrase: networkConfig.networkPassphrase,
+        });
+        if (response.error) {
+          throw new Error(extractFreighterError(response.error));
+        }
+        return response.signedTxXdr;
       });
-      if (response.error) {
-        throw new Error(extractFreighterError(response.error));
-      }
-      return response.signedTxXdr;
     } catch (error) {
       throw mapStellarError(error);
     }

@@ -3,6 +3,7 @@ import type { AlbedoIntent } from '@albedo-link/intent';
 import { NetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 import { WalletAdapter } from './adapters';
+import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 function toAlbedoNetwork(network: NetworkName): string {
   const networkConfig = getNetwork(network);
@@ -13,6 +14,11 @@ function toAlbedoNetwork(network: NetworkName): string {
 
 export class AlbedoAdapter implements WalletAdapter {
   private connectedPublicKey: string | null = null;
+  private readonly signingGuard: SigningGuard;
+
+  constructor(options: WalletAdapterOptions = {}) {
+    this.signingGuard = new SigningGuard(options);
+  }
 
   private async getAlbedo(): Promise<AlbedoIntent> {
     const albedoIntent = await import('@albedo-link/intent');
@@ -41,12 +47,14 @@ export class AlbedoAdapter implements WalletAdapter {
   async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
     try {
       const albedoNetwork = toAlbedoNetwork(network);
-      const albedo = await this.getAlbedo();
-      const response = await albedo.tx({
-        xdr: transaction.toXDR(),
-        network: albedoNetwork,
+      return await this.signingGuard.run(async () => {
+        const albedo = await this.getAlbedo();
+        const response = await albedo.tx({
+          xdr: transaction.toXDR(),
+          network: albedoNetwork,
+        });
+        return response.signed_envelope_xdr;
       });
-      return response.signed_envelope_xdr;
     } catch (error) {
       throw mapStellarError(error);
     }
