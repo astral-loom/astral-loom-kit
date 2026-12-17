@@ -20,6 +20,7 @@
   },
   "scripts": {
     "build": "tsup",
+    "check:bundle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-bundle-size.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
