@@ -111,6 +111,8 @@ const { signedXdr } = await buildAndSignTransaction({
 
 ### 3. Read, Prepare & Submit Soroban Contract Calls
 
+To share repeated reads, create a `new LoomRequestCache({ maxEntries: 100, ttlMs: 5000 })` and pass the same instance as `cache` to each `readContract` call. After a write, use `cache.invalidate('readContract:testnet:')` to clear that network or `cache.invalidate()` to clear all reads. For Horizon reads, use `cache.getOrLoad(key, load, ttlMs)` with a key that includes the network, endpoint and query. A zero TTL shares only pending requests.
+
 ```typescript
 import {
   readContract,

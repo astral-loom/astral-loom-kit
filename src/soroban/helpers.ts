@@ -13,6 +13,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
+  type LoomRequestCache,
   NetworkName,
   SIMULATION_SOURCE_ACCOUNT,
   createSorobanServer,
@@ -190,6 +191,7 @@ export async function simulateContractCall<T = unknown>(
 }
 
 export interface ReadContractParams {
+  cache?: LoomRequestCache;
   contractId: string;
   method: string;
   args?: xdr.ScVal[];
@@ -199,40 +201,72 @@ export interface ReadContractParams {
   server?: rpc.Server;
 }
 
+// A caller-supplied server may use a different endpoint even on the same network.
+const serverIds = new WeakMap<rpc.Server, number>();
+let nextServerId = 0;
+
+function readKey({
+  network,
+  contractId,
+  method,
+  args,
+  source,
+  rpcUrl,
+  server,
+}: ReadContractParams): string {
+  if (server && !serverIds.has(server)) serverIds.set(server, ++nextServerId);
+  return (
+    `readContract:${network}:${contractId}:` +
+    JSON.stringify([
+      method,
+      (args ?? []).map((arg) => arg.toXDR('base64')),
+      source ?? SIMULATION_SOURCE_ACCOUNT,
+      rpcUrl,
+      server && serverIds.get(server),
+    ])
+  );
+}
+
 /**
  * Executes a read-only Soroban contract call via simulation (no wallet signature
  * or on-chain fee required) and returns the decoded native JS value.
  */
 export async function readContract<T = unknown>(params: ReadContractParams): Promise<T> {
   try {
-    const tx = buildInvokeContractTx({
-      contractId: params.contractId,
-      method: params.method,
-      args: params.args,
-      source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
-      sourceSequence: '0',
-      network: params.network,
-    });
-
-    const sim = await simulateContractCall<T>({
-      transaction: tx,
-      network: params.network,
-      rpcUrl: params.rpcUrl,
-      server: params.server,
-    });
-
-    if (sim.status === 'restore') {
-      throw new StellarKitError(
-        StellarErrorCode.RESTORE_REQUIRED,
-        'Soroban contract data has expired and must be restored before reading.',
-        sim.simulation,
-      );
-    }
-
-    return sim.decodedResult as T;
+    return params.cache
+      ? await params.cache.getOrLoad(readKey(params), () => simulateRead<T>(params))
+      : await simulateRead<T>(params);
   } catch (error) {
     throw mapStellarError(error);
   }
+}
+
+async function simulateRead<T>(params: ReadContractParams): Promise<T> {
+  const tx = buildInvokeContractTx({
+    contractId: params.contractId,
+    method: params.method,
+    args: params.args,
+    source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
+    sourceSequence: '0',
+    network: params.network,
+  });
+
+  const sim = await simulateContractCall<T>({
+    transaction: tx,
+    network: params.network,
+    rpcUrl: params.rpcUrl,
+    server: params.server,
+  });
+
+  if (sim.status === 'restore') {
+    throw new StellarKitError(
+      StellarErrorCode.RESTORE_REQUIRED,
+      'Soroban contract data has expired and must be restored before reading.',
+      sim.simulation,
+    );
+  }
+
+  return sim.decodedResult as T;
 }
 
 export interface PrepareContractTxParams extends InvokeContractParams {
