@@ -127,4 +127,74 @@ describe('mapStellarError', () => {
     const rejectedSig = mapStellarError(new Error('User rejected signature request'));
     expect(rejectedSig.code).toBe(StellarErrorCode.USER_REJECTED);
   });
+
+  it('maps HTTP 429 rate limits and parses numeric and HTTP-date Retry-After headers', () => {
+    const numericRetry = mapStellarError({
+      response: {
+        status: 429,
+        headers: { 'Retry-After': '12' },
+      },
+    });
+    expect(numericRetry.code).toBe(StellarErrorCode.RATE_LIMITED);
+    expect(numericRetry.isRetryable).toBe(true);
+    expect(numericRetry.retryAfterMs).toBe(12_000);
+
+    const futureDate = new Date(Date.now() + 30_000).toUTCString();
+    const headersObj = new Headers({ 'retry-after': futureDate });
+    const dateRetry = mapStellarError({
+      status: 429,
+      headers: headersObj,
+    });
+    expect(dateRetry.code).toBe(StellarErrorCode.RATE_LIMITED);
+    expect(dateRetry.isRetryable).toBe(true);
+    expect(dateRetry.retryAfterMs).toBeGreaterThan(20_000);
+    expect(dateRetry.retryAfterMs).toBeLessThanOrEqual(31_000);
+  });
+
+  it('maps HTTP 504, AbortError, and TimeoutError to NETWORK_TIMEOUT with isRetryable: true', () => {
+    const http504 = mapStellarError({ response: { status: 504 } });
+    expect(http504.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(http504.isRetryable).toBe(true);
+
+    const abortErr = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' });
+    const mappedAbort = mapStellarError(abortErr);
+    expect(mappedAbort.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(mappedAbort.isRetryable).toBe(true);
+
+    const timeoutErr = Object.assign(new Error('Request timed out'), { name: 'TimeoutError' });
+    const mappedTimeout = mapStellarError(timeoutErr);
+    expect(mappedTimeout.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(mappedTimeout.isRetryable).toBe(true);
+  });
+
+  it('maps HTTP 502/503 and low-level network errors to NETWORK_UNAVAILABLE with isRetryable: true', () => {
+    const http502 = mapStellarError({ response: { status: 502 } });
+    expect(http502.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(http502.isRetryable).toBe(true);
+
+    const http503 = mapStellarError({ status: 503 });
+    expect(http503.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(http503.isRetryable).toBe(true);
+
+    const connRefused = mapStellarError({ code: 'ECONNREFUSED', message: 'connect ECONNREFUSED' });
+    expect(connRefused.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(connRefused.isRetryable).toBe(true);
+  });
+
+  it('maps JSON-RPC 2.0 error payloads (-32600..-32603, -32000) to RPC_ERROR', () => {
+    const invalidParams = mapStellarError({
+      error: { code: -32602, message: 'Invalid params: missing transaction' },
+    });
+    expect(invalidParams.code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(invalidParams.isRetryable).toBe(false);
+    expect(invalidParams.message).toContain('-32602');
+    expect(invalidParams.message).toContain('Invalid params');
+
+    const internalError = mapStellarError({
+      code: -32603,
+      message: 'Internal error',
+    });
+    expect(internalError.code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(internalError.isRetryable).toBe(true);
+  });
 });
