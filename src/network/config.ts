@@ -13,6 +13,35 @@ export interface NetworkConfig {
 export interface NetworkOverrides {
   url?: string;
   rpcUrl?: string;
+  /** Explicitly opt in to plain HTTP endpoints. Defaults to false (HTTPS only). */
+  allowHttp?: boolean;
+}
+
+/**
+ * Validates that an endpoint uses HTTPS. Plain HTTP is rejected unless the
+ * caller explicitly opts in with `allowHttp: true`.
+ */
+function assertSecureEndpoint(endpoint: string, allowHttp: boolean, label: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    throw new Error(`Invalid ${label} URL: ${endpoint}`);
+  }
+  if (parsed.protocol === 'https:') {
+    return;
+  }
+  if (parsed.protocol === 'http:' && allowHttp) {
+    return;
+  }
+  if (parsed.protocol === 'http:') {
+    throw new Error(
+      `Insecure HTTP ${label} "${endpoint}" is not allowed. Use an HTTPS URL or pass allowHttp: true explicitly.`,
+    );
+  }
+  throw new Error(
+    `Unsupported protocol "${parsed.protocol}" for ${label} "${endpoint}". Only HTTPS endpoints are allowed.`,
+  );
 }
 
 /**
@@ -56,27 +85,47 @@ export function getNetwork(name: NetworkName, overrides?: NetworkOverrides): Net
   if (!overrides) {
     return config;
   }
-  return {
+  const allowHttp = overrides.allowHttp === true;
+  const resolved: NetworkConfig = {
     ...config,
     ...(overrides.url ? { url: overrides.url } : {}),
     ...(overrides.rpcUrl ? { rpcUrl: overrides.rpcUrl } : {}),
   };
+  assertSecureEndpoint(resolved.url, allowHttp, 'Horizon endpoint');
+  assertSecureEndpoint(resolved.rpcUrl, allowHttp, 'Soroban RPC endpoint');
+  return resolved;
 }
 
 /**
  * Returns a configured Horizon Server instance for the given network name.
  */
-export function switchNetwork(name: NetworkName, customUrl?: string): Horizon.Server {
-  const config = getNetwork(name, customUrl ? { url: customUrl } : undefined);
-  return new Horizon.Server(config.url);
+export function switchNetwork(
+  name: NetworkName,
+  customUrl?: string,
+  allowHttp = false,
+): Horizon.Server {
+  const overrides: NetworkOverrides = { allowHttp };
+  if (customUrl) {
+    overrides.url = customUrl;
+  }
+  const config = getNetwork(name, overrides);
+  return new Horizon.Server(config.url, allowHttp ? { allowHttp: true } : undefined);
 }
 
 /**
  * Returns a configured Soroban RPC Server instance for the given network name.
  */
-export function createSorobanServer(name: NetworkName, customRpcUrl?: string): rpc.Server {
-  const config = getNetwork(name, customRpcUrl ? { rpcUrl: customRpcUrl } : undefined);
-  return new rpc.Server(config.rpcUrl);
+export function createSorobanServer(
+  name: NetworkName,
+  customRpcUrl?: string,
+  allowHttp = false,
+): rpc.Server {
+  const overrides: NetworkOverrides = { allowHttp };
+  if (customRpcUrl) {
+    overrides.rpcUrl = customRpcUrl;
+  }
+  const config = getNetwork(name, overrides);
+  return new rpc.Server(config.rpcUrl, allowHttp ? { allowHttp: true } : undefined);
 }
 
 /**

@@ -55,6 +55,52 @@ describe('Network Configuration', () => {
     expect(() => getNetwork('invalid' as 'testnet')).toThrow('Unknown network: invalid');
   });
 
+  it('rejects plain HTTP horizon and RPC overrides by default', () => {
+    expect(() => getNetwork('testnet', { url: 'http://insecure-horizon.example.com' })).toThrow(
+      /HTTPS/,
+    );
+    expect(() => getNetwork('testnet', { rpcUrl: 'http://insecure-rpc.example.com' })).toThrow(
+      /HTTPS/,
+    );
+  });
+
+  it('allows plain HTTP overrides only when allowHttp is explicitly true', () => {
+    const config = getNetwork('testnet', {
+      url: 'http://localhost:8000',
+      rpcUrl: 'http://localhost:8001',
+      allowHttp: true,
+    });
+    expect(config.url).toBe('http://localhost:8000');
+    expect(config.rpcUrl).toBe('http://localhost:8001');
+    expect(NETWORK_PRESETS.testnet.url).toBe('https://horizon-testnet.stellar.org');
+  });
+
+  it('rejects non-HTTP protocols and malformed URLs even when allowHttp is true', () => {
+    expect(() => getNetwork('testnet', { url: 'ftp://example.com', allowHttp: true })).toThrow(
+      /Only HTTPS endpoints are allowed/,
+    );
+    expect(() => getNetwork('testnet', { rpcUrl: 'not a url', allowHttp: true })).toThrow(
+      /Invalid Soroban RPC endpoint URL/,
+    );
+  });
+
+  it('enforces HTTPS for switchNetwork and createSorobanServer custom URLs', () => {
+    expect(() => switchNetwork('testnet', 'http://insecure-horizon.example.com')).toThrow(/HTTPS/);
+    expect(switchNetwork('testnet', 'http://localhost:8000', true)).toBeInstanceOf(Horizon.Server);
+
+    expect(() => createSorobanServer('testnet', 'http://insecure-rpc.example.com')).toThrow(
+      /HTTPS/,
+    );
+    expect(createSorobanServer('testnet', 'http://localhost:8001', true)).toBeInstanceOf(
+      rpc.Server,
+    );
+  });
+
+  it('still accepts HTTPS custom URLs for switchNetwork and createSorobanServer', () => {
+    expect(switchNetwork('mainnet', 'https://horizon.example.com')).toBeInstanceOf(Horizon.Server);
+    expect(createSorobanServer('mainnet', 'https://rpc.example.com')).toBeInstanceOf(rpc.Server);
+  });
+
   it('creates Horizon and Soroban RPC server instances', () => {
     const horizon = switchNetwork('testnet');
     expect(horizon).toBeInstanceOf(Horizon.Server);
