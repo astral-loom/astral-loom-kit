@@ -13,11 +13,13 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
+  LoomRequestCache,
   NetworkName,
   SIMULATION_SOURCE_ACCOUNT,
   createSorobanServer,
   getNetwork,
 } from '../network';
+import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
@@ -136,6 +138,8 @@ export interface SimulateContractParams {
   network: NetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
+  signal?: AbortSignal;
+  timeoutMs?: number;
   hooks?: StellarKitHooks;
   /** Optional metadata forwarded to observability hooks. */
   contractId?: string;
@@ -165,6 +169,10 @@ export type SimulateContractResult<T = unknown> =
 export async function simulateContractCall<T = unknown>(
   params: SimulateContractParams,
 ): Promise<SimulateContractResult<T>> {
+  const abortCtx = createManagedAbortContext({
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
   if (hooks?.onSimulationStart) {
@@ -175,10 +183,10 @@ export async function simulateContractCall<T = unknown>(
       timestamp: startTime,
     });
   }
-
   try {
+    abortCtx.throwIfAborted();
     const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
-    const simResponse = await server.simulateTransaction(params.transaction);
+    const simResponse = await abortCtx.race(server.simulateTransaction(params.transaction));
 
     if (rpc.Api.isSimulationError(simResponse)) {
       throw mapStellarError(simResponse);
@@ -245,6 +253,8 @@ export async function simulateContractCall<T = unknown>(
       }
     }
     throw mapped;
+  } finally {
+    abortCtx.cleanup();
   }
 }
 
@@ -256,7 +266,18 @@ export interface ReadContractParams {
   source?: string;
   rpcUrl?: string;
   server?: rpc.Server;
+  /** Optional request cache for deduplicating and caching read-only calls. */
+  cache?: LoomRequestCache;
+  /** Optional per-call TTL override in milliseconds when `cache` is provided. */
+  cacheTtlMs?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
   hooks?: StellarKitHooks;
+}
+
+function deriveReadContractCacheKey(params: ReadContractParams): string {
+  const encodedArgs = (params.args ?? []).map((arg) => arg.toXDR('base64')).join(',');
+  return `readContract:${params.network}:${params.contractId}:${params.method.trim()}:[${encodedArgs}]`;
 }
 
 /**
@@ -264,7 +285,7 @@ export interface ReadContractParams {
  * or on-chain fee required) and returns the decoded native JS value.
  */
 export async function readContract<T = unknown>(params: ReadContractParams): Promise<T> {
-  try {
+  const executeRead = async (): Promise<T> => {
     const tx = buildInvokeContractTx({
       contractId: params.contractId,
       method: params.method,
@@ -279,6 +300,8 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
       network: params.network,
       rpcUrl: params.rpcUrl,
       server: params.server,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
       hooks: params.hooks,
       contractId: params.contractId,
       method: params.method,
@@ -293,6 +316,14 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
     }
 
     return sim.decodedResult as T;
+  };
+
+  try {
+    if (params.cache) {
+      const cacheKey = deriveReadContractCacheKey(params);
+      return await params.cache.getOrFetch<T>(cacheKey, executeRead, params.cacheTtlMs);
+    }
+    return await executeRead();
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -301,6 +332,8 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
 export interface PrepareContractTxParams extends InvokeContractParams {
   rpcUrl?: string;
   server?: rpc.Server;
+  signal?: AbortSignal;
+  timeoutMs?: number;
   hooks?: StellarKitHooks;
 }
 
@@ -316,6 +349,8 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
       transaction: unsignedTx,
       network: params.network,
       server,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
       hooks: params.hooks,
       contractId: params.contractId,
       method: params.method,
@@ -345,6 +380,8 @@ export interface SubmitAndPollParams {
   pollIntervalMs?: number;
   /** Maximum number of poll attempts before timing out. Defaults to 30. */
   maxAttempts?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
   hooks?: StellarKitHooks;
 }
 
@@ -364,11 +401,15 @@ export interface SubmitAndPollResult<T = unknown> {
 export async function submitAndPollTx<T = unknown>(
   params: SubmitAndPollParams,
 ): Promise<SubmitAndPollResult<T>> {
+  const abortCtx = createManagedAbortContext({
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
   let submittedHash: string | undefined;
-
   try {
+    abortCtx.throwIfAborted();
     const { network, rpcUrl, pollIntervalMs = 1000, maxAttempts = 30 } = params;
     const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
     const server = params.server ?? createSorobanServer(network, rpcUrl);
@@ -381,7 +422,7 @@ export async function submitAndPollTx<T = unknown>(
           ) as Transaction)
         : params.transaction;
 
-    const sendResp = await server.sendTransaction(tx);
+    const sendResp = await abortCtx.race(server.sendTransaction(tx));
     if (sendResp.status === 'ERROR') {
       throw new StellarKitError(
         StellarErrorCode.SIMULATION_FAILED,
@@ -400,7 +441,8 @@ export async function submitAndPollTx<T = unknown>(
     }
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const statusResp = await server.getTransaction(sendResp.hash);
+      abortCtx.throwIfAborted();
+      const statusResp = await abortCtx.race(server.getTransaction(sendResp.hash));
 
       if (statusResp.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         const returnValue = statusResp.returnValue;
@@ -432,7 +474,7 @@ export async function submitAndPollTx<T = unknown>(
       }
 
       if (attempt < maxAttempts - 1 && pollIntervalMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+        await abortCtx.sleep(pollIntervalMs);
       }
     }
 
@@ -453,5 +495,7 @@ export async function submitAndPollTx<T = unknown>(
       });
     }
     throw mapped;
+  } finally {
+    abortCtx.cleanup();
   }
 }

@@ -128,6 +128,63 @@ describe('mapStellarError', () => {
     expect(rejectedSig.code).toBe(StellarErrorCode.USER_REJECTED);
   });
 
+  it('populates isRetryable, suggestedAction, and preserves Horizon resultCodes', () => {
+    const badSeq = mapStellarError({
+      response: {
+        data: {
+          extras: { result_codes: { transaction: 'tx_bad_seq' } },
+        },
+      },
+    });
+    expect(badSeq.isRetryable).toBe(true);
+    expect(badSeq.resultCodes).toEqual({ transaction: 'tx_bad_seq' });
+    expect(badSeq.suggestedAction).toBeTruthy();
+
+    const badAuth = mapStellarError({
+      response: {
+        data: {
+          extras: { result_codes: { transaction: 'tx_bad_auth' } },
+        },
+      },
+    });
+    expect(badAuth.isRetryable).toBe(false);
+    expect(badAuth.resultCodes).toEqual({ transaction: 'tx_bad_auth' });
+    expect(badAuth.suggestedAction).toBeTruthy();
+
+    const userRejected = mapStellarError(new Error('User rejected request'));
+    expect(userRejected.isRetryable).toBe(false);
+    expect(userRejected.suggestedAction).toBeTruthy();
+  });
+
+  it('marks HTTP 429 rate-limit errors as retryable and parses Retry-After header', () => {
+    const rateLimited = mapStellarError({
+      response: {
+        status: 429,
+        headers: { 'retry-after': '15' },
+        data: { status: 429, detail: 'Too many requests' },
+      },
+    });
+    expect(rateLimited.isRetryable).toBe(true);
+    expect(rateLimited.retryAfterMs).toBe(15000);
+    expect(rateLimited.suggestedAction).toBeTruthy();
+  });
+
+  it('maintains StellarKitError constructor backward compatibility and supports meta overrides', () => {
+    const legacy = new StellarKitError(StellarErrorCode.INSUFFICIENT_FEE, 'Fee too low', 'orig');
+    expect(legacy.isRetryable).toBe(true);
+    expect(legacy.suggestedAction).toBeTruthy();
+    expect(legacy.originalError).toBe('orig');
+
+    const withMeta = new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'Transient', null, {
+      isRetryable: true,
+      retryAfterMs: 3000,
+      suggestedAction: 'Custom retry advice',
+    });
+    expect(withMeta.isRetryable).toBe(true);
+    expect(withMeta.retryAfterMs).toBe(3000);
+    expect(withMeta.suggestedAction).toBe('Custom retry advice');
+  });
+
   it('maps HTTP 429 rate limits and parses numeric and HTTP-date Retry-After headers', () => {
     const numericRetry = mapStellarError({
       response: {
