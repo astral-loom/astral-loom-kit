@@ -187,3 +187,9 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECU
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, formatting, type-checking, and testing instructions.
 
 [![Contributors](https://contrib.rocks/image?repo=astral-loom/astral-loom-kit&v=2)](https://github.com/astral-loom/astral-loom-kit/graphs/contributors)
+
+## Integration guides
+
+- [Architecture and errors](docs/ARCHITECTURE.md)
+- [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
+- [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
