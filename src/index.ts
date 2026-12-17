@@ -6,3 +6,7 @@ export * from './soroban';
 export * from './storage';
 export * from './assets/registry';
 export * from './state';
+export * from './horizon';
+export * from './sep';
+export * from './observability';
+export * from './utils';
