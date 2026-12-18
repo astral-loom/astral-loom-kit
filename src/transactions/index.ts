@@ -7,3 +7,6 @@ export * from './signers';
 export * from './sponsorship';
 export * from './amm';
 export * from './issuer';
+export * from './account-ops';
+export * from './claimable';
+export * from './dex';

@@ -158,14 +158,6 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: true,
     suggestedAction: 'Check your network connection and retry the request.',
   },
-  [StellarErrorCode.ABORTED]: {
-    isRetryable: false,
-    suggestedAction: 'The request was aborted. Retry if the operation is still needed.',
-  },
-  [StellarErrorCode.INVALID_INPUT]: {
-    isRetryable: false,
-    suggestedAction: 'Check the provided input parameters and try again.',
-  },
   [StellarErrorCode.NETWORK_UNAVAILABLE]: {
     isRetryable: true,
     suggestedAction: 'The Stellar network endpoint is temporarily unavailable. Retry shortly.',
