@@ -142,8 +142,12 @@ function createResilientStream<TRecord>(config: ResilientStreamConfig<TRecord>):
     }
     closed = true;
     clearReconnectTimer();
-    teardownCurrentStream();
-    signal?.removeEventListener('abort', handleAbort);
+    try {
+      teardownCurrentStream();
+    } finally {
+      // A failing transport close must not retain the caller's AbortSignal listener.
+      signal?.removeEventListener('abort', handleAbort);
+    }
   };
 
   const handleAbort = () => {
