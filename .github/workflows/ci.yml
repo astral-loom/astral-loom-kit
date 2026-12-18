@@ -19,6 +19,7 @@ jobs:
     - run: npm run format:check
     - run: npm run typecheck
     - run: npm run build
+    - run: npm run check:bundle
     - run: npm run test
 
   security-scan:
