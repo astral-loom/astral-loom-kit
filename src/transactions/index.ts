@@ -11,3 +11,4 @@ export * from './account-ops';
 export * from './claimable';
 export * from './dex';
 export * from './inspect';
+export * from './fee-bump';
