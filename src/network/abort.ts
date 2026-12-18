@@ -152,18 +152,16 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
     }
 
     return new Promise<void>((resolve, reject) => {
-      let sleepTimer: ReturnType<typeof setTimeout>;
+      const sleepTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
+        controller.signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
 
       const onAbort = (): void => {
         clearTimeout(sleepTimer);
         controller.signal.removeEventListener('abort', onAbort);
         reject(getAbortError());
       };
-
-      sleepTimer = setTimeout(() => {
-        controller.signal.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
 
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
