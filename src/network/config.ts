@@ -1,4 +1,6 @@
 import { Horizon, Networks, StrKey, rpc } from '@stellar/stellar-sdk';
+import { mapStellarError } from '../errors';
+import { CancellationOptions, createManagedAbortContext } from './abort';
 
 export type NetworkName = 'mainnet' | 'testnet' | 'futurenet';
 
@@ -128,12 +130,15 @@ export function createSorobanServer(
   return new rpc.Server(config.rpcUrl, allowHttp ? { allowHttp: true } : undefined);
 }
 
+export type FundTestnetAccountOptions = CancellationOptions;
+
 /**
  * Funds a Stellar Ed25519 public key using Friendbot on testnet or futurenet.
  */
 export async function fundTestnetAccount(
   publicKey: string,
   network: 'testnet' | 'futurenet' = 'testnet',
+  options?: FundTestnetAccountOptions,
 ): Promise<void> {
   if (!StrKey.isValidEd25519PublicKey(publicKey)) {
     throw new Error(`Invalid Stellar public key: ${publicKey}`);
@@ -142,11 +147,26 @@ export async function fundTestnetAccount(
   if (!config.friendbotUrl) {
     throw new Error(`Friendbot is not available on ${network}`);
   }
-  const response = await fetch(`${config.friendbotUrl}?addr=${encodeURIComponent(publicKey)}`);
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(
-      `Friendbot funding failed (${response.status}): ${body || response.statusText}`,
-    );
+
+  const url = `${config.friendbotUrl}?addr=${encodeURIComponent(publicKey)}`;
+  const hasCancellation = options?.signal !== undefined || options?.timeoutMs !== undefined;
+  const abortCtx = hasCancellation ? createManagedAbortContext(options) : null;
+  try {
+    abortCtx?.throwIfAborted();
+    const fetchPromise = abortCtx ? fetch(url, { signal: abortCtx.signal }) : fetch(url);
+    const response = await (abortCtx ? abortCtx.race(fetchPromise) : fetchPromise);
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(
+        `Friendbot funding failed (${response.status}): ${body || response.statusText}`,
+      );
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Friendbot funding failed')) {
+      throw error;
+    }
+    throw mapStellarError(error);
+  } finally {
+    abortCtx?.cleanup();
   }
 }
