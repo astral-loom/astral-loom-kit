@@ -4,3 +4,6 @@ export * from './memo';
 export * from './pipeline';
 export * from './timebounds';
 export * from './signers';
+export * from './sponsorship';
+export * from './amm';
+export * from './issuer';
