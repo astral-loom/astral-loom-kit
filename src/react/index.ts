@@ -6,3 +6,8 @@ export {
   type UseWalletResult,
   type WalletStatus,
 } from './useWallet';
+export {
+  useContractEvents,
+  type UseContractEventsOptions,
+  type UseContractEventsResult,
+} from './useContractEvents';
