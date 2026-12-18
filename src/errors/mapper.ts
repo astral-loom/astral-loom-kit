@@ -62,6 +62,14 @@ interface ErrorCodeDefaults {
 }
 
 const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
+  [StellarErrorCode.ABORTED]: {
+    isRetryable: false,
+    suggestedAction: 'Start a new request if the cancelled operation is still needed.',
+  },
+  [StellarErrorCode.INVALID_INPUT]: {
+    isRetryable: false,
+    suggestedAction: 'Correct the input parameters before retrying.',
+  },
   [StellarErrorCode.INSUFFICIENT_BALANCE]: {
     isRetryable: false,
     suggestedAction: 'Add more funds to the source account and try again.',
@@ -145,14 +153,6 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
   [StellarErrorCode.RATE_LIMITED]: {
     isRetryable: true,
     suggestedAction: 'Rate limit reached. Wait before retrying the request.',
-  },
-  [StellarErrorCode.ABORTED]: {
-    isRetryable: false,
-    suggestedAction: 'Start a new request only if you still want to proceed.',
-  },
-  [StellarErrorCode.INVALID_INPUT]: {
-    isRetryable: false,
-    suggestedAction: 'Correct the invalid input before trying again.',
   },
   [StellarErrorCode.NETWORK_TIMEOUT]: {
     isRetryable: true,
