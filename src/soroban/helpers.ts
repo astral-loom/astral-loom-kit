@@ -3,6 +3,8 @@ import {
   Address,
   BASE_FEE,
   Contract,
+  Operation,
+  SorobanDataBuilder,
   StrKey,
   Transaction,
   TransactionBuilder,
@@ -359,6 +361,149 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
     return rpc.assembleTransaction(unsignedTx, sim.simulation).build();
   } catch (error) {
     throw mapStellarError(error);
+  }
+}
+
+export interface SimulateWithCustomFootprintParams {
+  transaction: Transaction;
+  network: NetworkName;
+  rpcUrl?: string;
+  server?: rpc.Server;
+  extraReadOnly?: xdr.LedgerKey[];
+  extraReadWrite?: xdr.LedgerKey[];
+  authOverrides?: xdr.SorobanAuthorizationEntry[];
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  hooks?: StellarKitHooks;
+}
+
+export interface SimulateWithCustomFootprintResult {
+  transaction: Transaction;
+  transactionData: xdr.SorobanTransactionData;
+  simulation: rpc.Api.SimulateTransactionSuccessResponse;
+}
+
+/**
+ * Merges extra ledger keys into a Soroban transaction footprint. Duplicate keys
+ * are removed and keys that appear in both read-only and read-write sets are
+ * promoted to read-write.
+ */
+export function mergeFootprintKeys(
+  txData: xdr.SorobanTransactionData,
+  extraReadOnly: xdr.LedgerKey[] = [],
+  extraReadWrite: xdr.LedgerKey[] = [],
+): xdr.SorobanTransactionData {
+  try {
+    const readWrite = new Map<string, xdr.LedgerKey>();
+    const readOnly = new Map<string, xdr.LedgerKey>();
+    const addReadWrite = (keys: xdr.LedgerKey[]) => {
+      for (const key of keys) readWrite.set(key.toXDR('base64'), key);
+    };
+    addReadWrite(txData.resources.footprint.readWrite);
+    addReadWrite(extraReadWrite);
+    for (const key of [...txData.resources.footprint.readOnly, ...extraReadOnly]) {
+      const id = key.toXDR('base64');
+      if (!readWrite.has(id)) readOnly.set(id, key);
+    }
+    for (const id of readWrite.keys()) readOnly.delete(id);
+    return new xdr.SorobanTransactionData({
+      ext: txData.ext,
+      resources: new xdr.SorobanResources({
+        footprint: new xdr.LedgerFootprint({
+          readOnly: [...readOnly.values()],
+          readWrite: [...readWrite.values()],
+        }),
+        instructions: txData.resources.instructions,
+        diskReadBytes: txData.resources.diskReadBytes,
+        writeBytes: txData.resources.writeBytes,
+      }),
+      resourceFee: txData.resourceFee,
+    });
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+function resolveSorobanTransactionData(value: unknown): xdr.SorobanTransactionData {
+  if (value instanceof xdr.SorobanTransactionData) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return SorobanDataBuilder.fromXdr(value);
+  }
+  if (value && typeof (value as { build?: unknown }).build === 'function') {
+    return (value as { build: () => xdr.SorobanTransactionData }).build();
+  }
+  throw new StellarKitError(
+    StellarErrorCode.INVALID_INPUT,
+    'Simulation response did not include valid Soroban transaction data.',
+  );
+}
+
+/**
+ * Simulates a Soroban transaction and assembles it after extending the
+ * footprint with extra ledger keys and optionally replacing auth entries.
+ */
+export async function simulateWithCustomFootprint(
+  params: SimulateWithCustomFootprintParams,
+): Promise<SimulateWithCustomFootprintResult> {
+  const abortCtx = createManagedAbortContext({
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
+  try {
+    abortCtx.throwIfAborted();
+    const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
+    const sim = await abortCtx.race(server.simulateTransaction(params.transaction));
+    if (rpc.Api.isSimulationError(sim)) {
+      throw mapStellarError(sim);
+    }
+    if (rpc.Api.isSimulationRestore(sim)) {
+      throw new StellarKitError(
+        StellarErrorCode.RESTORE_REQUIRED,
+        'Soroban contract data has expired and must be restored before invocation.',
+        sim,
+      );
+    }
+    const baseData = resolveSorobanTransactionData(sim.transactionData);
+    const mergedData = mergeFootprintKeys(baseData, params.extraReadOnly, params.extraReadWrite);
+    const success = {
+      ...sim,
+      transactionData: new SorobanDataBuilder(mergedData),
+    } as rpc.Api.SimulateTransactionSuccessResponse;
+    let assembled = rpc.assembleTransaction(params.transaction, success).build();
+    if (params.authOverrides) {
+      const op = assembled.operations[0];
+      if (!op || op.type !== 'invokeHostFunction') {
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'Auth overrides are only supported for invokeHostFunction transactions.',
+        );
+      }
+      const builder = TransactionBuilder.cloneFrom(assembled, {
+        fee: assembled.fee,
+        networkPassphrase: assembled.networkPassphrase,
+      })
+        .clearOperations()
+        .addOperation(
+          Operation.invokeHostFunction({
+            source: op.source,
+            func: op.func,
+            auth: params.authOverrides,
+          }),
+        )
+        .setSorobanData(mergedData);
+      assembled = builder.build();
+    }
+    return {
+      transaction: assembled,
+      transactionData: mergedData,
+      simulation: success,
+    };
+  } catch (error) {
+    throw mapStellarError(error);
+  } finally {
+    abortCtx.cleanup();
   }
 }
 
