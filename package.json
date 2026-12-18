@@ -16,10 +16,21 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react/index.d.mts",
+        "default": "./dist/react/index.mjs"
+      },
+      "require": {
+        "types": "./dist/react/index.d.ts",
+        "default": "./dist/react/index.js"
+      }
     }
   },
   "scripts": {
     "build": "tsup",
+    "check:bundle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-bundle-size.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -51,13 +62,17 @@
   "peerDependencies": {
     "@stellar/stellar-sdk": ">=17.0.0",
     "@albedo-link/intent": ">=0.13.0",
-    "@stellar/freighter-api": ">=6.0.0"
+    "@stellar/freighter-api": ">=6.0.0",
+    "react": ">=18.0.0"
   },
   "peerDependenciesMeta": {
     "@albedo-link/intent": {
       "optional": true
     },
     "@stellar/freighter-api": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     }
   },
