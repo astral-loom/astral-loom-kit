@@ -201,3 +201,12 @@ See the [helper guide](docs/TRANSACTION_BUILDERS.md) for API examples, validatio
 ## Account accounting, timebounds and signers
 
 See the [helper guide](docs/ACCOUNT_AND_SIGNER_HELPERS.md) for API examples, validation rules and transaction semantics.
+
+## Classic operation builders
+
+Build sponsored accounts and trustlines, revoke all seven sponsorship target types,
+provide or withdraw AMM liquidity with canonical asset ordering, and use issuer
+clawback and trustline flag controls. All builders return unsigned transactions
+with the common memo, fee, timeout and CAP-21 options. See
+[the classic operation builder guide](docs/CLASSIC_OPERATION_BUILDERS.md) for API
+shapes, source accounts, exact amount/price units and signing requirements.
