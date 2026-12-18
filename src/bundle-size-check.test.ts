@@ -91,7 +91,9 @@ describe('bundle size check', () => {
     expect(report.passed).toBe(true);
     expect(report.entries.map((entry) => entry.file)).toEqual(['index.js', 'index.mjs']);
     expect(
-      report.entries.every((entry) => entry.passed && entry.budgetKb === BUNDLE_BUDGETS_KB[entry.file]),
+      report.entries.every(
+        (entry) => entry.passed && entry.budgetKb === BUNDLE_BUDGETS_KB[entry.file],
+      ),
     ).toBe(true);
     expect(report.budgetViolations).toEqual([]);
     expect(report.externalizationViolations).toEqual([]);
