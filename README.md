@@ -194,6 +194,10 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
 
+## Transaction composition and preconditions
+
+See the [helper guide](docs/TRANSACTION_BUILDERS.md) for API examples, validation rules and transaction semantics.
+
 ## Account accounting, timebounds and signers
 
 See the [helper guide](docs/ACCOUNT_AND_SIGNER_HELPERS.md) for API examples, validation rules and transaction semantics.
