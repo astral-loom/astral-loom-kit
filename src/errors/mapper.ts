@@ -598,7 +598,7 @@ function mapResultCodes(
   originalError: unknown,
 ): StellarKitError | null {
   const txCode = resultCodes.transaction;
-  const opCodes = resultCodes.operations ?? [];
+  const opCodes = Array.isArray(resultCodes.operations) ? resultCodes.operations : [];
   const meta: StellarKitErrorMeta = { resultCodes };
 
   // Operation-level codes take priority when specific
@@ -908,6 +908,14 @@ function mapMessageFallback(message: string, originalError: unknown): StellarKit
  * with a human-readable message and standard error code.
  */
 export function mapStellarError(error: unknown): StellarKitError {
+  try {
+    return mapStellarErrorInternal(error);
+  } catch {
+    return new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'An unknown error occurred.', error);
+  }
+}
+
+function mapStellarErrorInternal(error: unknown): StellarKitError {
   if (error instanceof StellarKitError) {
     return error;
   }
@@ -953,10 +961,14 @@ export function mapStellarError(error: unknown): StellarKitError {
 
   // 3. Check Stellar SDK v17 TransactionFailedError (`getResultCodes()`)
   if (typeof error.getResultCodes === 'function') {
-    const codes = error.getResultCodes();
-    if (codes) {
-      const mapped = mapResultCodes(codes, error);
-      if (mapped) return mapped;
+    try {
+      const codes = error.getResultCodes();
+      if (codes && isObject(codes)) {
+        const mapped = mapResultCodes(codes as HorizonResultCodes, error);
+        if (mapped) return mapped;
+      }
+    } catch {
+      // Ignore throwing getResultCodes() and continue fallback mapping
     }
   }
 
@@ -988,10 +1000,10 @@ export function mapStellarError(error: unknown): StellarKitError {
 
   // 5. Fallback to string message on Error / wallet rejection objects / `{ error: string }`
   const rawMessage =
-    typeof error.message === 'string' && error.message
-      ? error.message
-      : typeof error.error === 'string' && error.error
-        ? error.error
+    typeof error.message === 'string' && error.message.trim()
+      ? error.message.trim()
+      : typeof error.error === 'string' && error.error.trim()
+        ? error.error.trim()
         : null;
 
   if (rawMessage) {
