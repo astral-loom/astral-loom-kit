@@ -11,7 +11,7 @@ describe('mapStellarError', () => {
   it('asks the caller to fix invalid input before retrying', () => {
     const error = new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Invalid timeout');
     expect(error.isRetryable).toBe(false);
-    expect(error.suggestedAction).toContain('Correct the invalid input');
+    expect(error.suggestedAction).toContain('Correct the input parameters');
   });
 
   it('returns a StellarKitError instance that extends Error', () => {
