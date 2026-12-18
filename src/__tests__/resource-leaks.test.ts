@@ -41,12 +41,8 @@ function createStreamServer() {
   const server: HorizonStreamServerLike = {
     payments: () => ({
       forAccount: () => {
-        let builderCursor = 'now';
         const builder = {
-          cursor: (cursor: string) => {
-            builderCursor = cursor;
-            return builder;
-          },
+          cursor: (_cursor: string) => builder,
           stream: (callbacks: StreamCallbacks<HorizonPaymentRecord>) => {
             const close = vi.fn();
             payments.push({ callbacks, close });
@@ -57,12 +53,8 @@ function createStreamServer() {
       },
     }),
     ledgers: () => {
-      let builderCursor = 'now';
       const builder = {
-        cursor: (cursor: string) => {
-          builderCursor = cursor;
-          return builder;
-        },
+        cursor: (_cursor: string) => builder,
         stream: (callbacks: StreamCallbacks<HorizonLedgerRecord>) => {
           const close = vi.fn();
           ledgers.push({ callbacks, close });
