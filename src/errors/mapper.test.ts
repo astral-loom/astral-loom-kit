@@ -2,6 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
 
 describe('mapStellarError', () => {
+  it('does not automatically retry a cancelled request', () => {
+    const error = new StellarKitError(StellarErrorCode.ABORTED, 'Cancelled');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Start a new request');
+  });
+
+  it('asks the caller to fix invalid input before retrying', () => {
+    const error = new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Invalid timeout');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Correct the invalid input');
+  });
+
   it('returns a StellarKitError instance that extends Error', () => {
     const mapped = mapStellarError(new Error('Something went wrong'));
     expect(mapped).toBeInstanceOf(Error);

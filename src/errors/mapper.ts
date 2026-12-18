@@ -146,6 +146,14 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: true,
     suggestedAction: 'Rate limit reached. Wait before retrying the request.',
   },
+  [StellarErrorCode.ABORTED]: {
+    isRetryable: false,
+    suggestedAction: 'Start a new request only if you still want to proceed.',
+  },
+  [StellarErrorCode.INVALID_INPUT]: {
+    isRetryable: false,
+    suggestedAction: 'Correct the invalid input before trying again.',
+  },
   [StellarErrorCode.NETWORK_TIMEOUT]: {
     isRetryable: true,
     suggestedAction: 'Check your network connection and retry the request.',
