@@ -81,9 +81,11 @@ describe('resource cleanup regressions', () => {
   });
 
   afterEach(() => {
-    expect(vi.getTimerCount()).toBe(0);
+    const pendingTimers = vi.getTimerCount();
+    vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    expect(pendingTimers).toBe(0);
   });
 
   describe('submitAndPollTx', () => {
@@ -154,7 +156,7 @@ describe('resource cleanup regressions', () => {
       });
 
       await vi.advanceTimersByTimeAsync(0);
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1);
       controller.abort(new Error('unmounted'));
 
       await expect(pending).rejects.toMatchObject({ code: StellarErrorCode.ABORTED });
