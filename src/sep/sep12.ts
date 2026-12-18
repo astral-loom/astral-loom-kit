@@ -65,7 +65,10 @@ export class Sep12Client {
       const url = new URL(endpoint);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
         throw new Error('Invalid KYC endpoint');
-      url.pathname = url.pathname.replace(/\/+$/, '') + '/customer' + path;
+      const basePath = url.pathname;
+      let end = basePath.length;
+      while (end > 0 && basePath[end - 1] === '/') end--;
+      url.pathname = basePath.slice(0, end) + '/customer' + path;
       for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
       const headers = new Headers({ Authorization: 'Bearer ' + jwt });
       const body = fields ? encode(fields) : undefined;

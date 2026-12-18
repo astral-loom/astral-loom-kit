@@ -24,6 +24,13 @@ describe('SEP-12', () => {
     expect(String(url)).toBe('https://kyc.example/v1/customer?id=a%2Bb');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test');
   });
+  it('removes only trailing slashes from the KYC base path', async () => {
+    const { client, send } = setup(Response.json({ status: 'ACCEPTED' }), {
+      KYC_SERVER: 'https://kyc.example/api//v1' + '/'.repeat(10000),
+    });
+    await client.getCustomer({}, 'test');
+    expect(String(send.mock.calls[0][0])).toBe('https://kyc.example/api//v1/customer');
+  });
   it('uses JSON for scalar fields', async () => {
     const { client, send } = setup(Response.json({ id: '1' }));
     expect(await client.putCustomer({ name: 'Example' }, 'test')).toEqual({ id: '1' });
