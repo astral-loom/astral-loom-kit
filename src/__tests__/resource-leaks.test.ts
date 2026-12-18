@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Horizon, Keypair, rpc, Transaction } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
+import { createManagedAbortContext } from '../network/abort';
 import { submitClassicTxWithRetry } from '../horizon/submit';
 import {
   HorizonLedgerRecord,
@@ -78,6 +79,44 @@ describe('resource cleanup regressions', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     expect(pendingTimers).toBe(0);
+  });
+
+  describe('managed abort context', () => {
+    it('validates timeout before attaching an external abort listener', () => {
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+
+      expect(() =>
+        createManagedAbortContext({ signal: controller.signal, timeoutMs: Number.NaN }),
+      ).toThrowError(StellarKitError);
+
+      expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it('removes the race abort listener when cancellation wins', async () => {
+      const controller = new AbortController();
+      const context = createManagedAbortContext({ signal: controller.signal });
+      const removeSpy = vi.spyOn(context.signal, 'removeEventListener');
+      const pending = context.race(new Promise<void>(() => {}));
+
+      controller.abort(new Error('cancelled'));
+
+      await expect(pending).rejects.toMatchObject({ code: StellarErrorCode.ABORTED });
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+      context.cleanup();
+    });
+
+    it('removes the sleep abort listener after its timer resolves', async () => {
+      const context = createManagedAbortContext();
+      const removeSpy = vi.spyOn(context.signal, 'removeEventListener');
+      const pending = context.sleep(50);
+
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+      context.cleanup();
+    });
   });
 
   describe('submitAndPollTx', () => {
