@@ -22,6 +22,7 @@ We welcome contributions to `astral-loom-kit`! Please follow these guidelines to
    npm run typecheck
    npm test
    npm run build
+   npm run check:bundle
    ```
 
 ## Coding Conventions
@@ -38,6 +39,24 @@ We welcome contributions to `astral-loom-kit`! Please follow these guidelines to
 2. Write or update tests covering your changes.
 3. Ensure `lint`, `format:check`, `typecheck`, `test`, and `build` all pass locally.
 4. Open a Pull Request linking any related issue (`Closes #<issue>`).
+
+## Bundle Size Budgets
+
+After `npm run build`, run `npm run check:bundle` to verify every `dist/*.mjs` and `dist/*.js` entry point against its gzipped budget and confirm that peer dependencies are never bundled inline. The script exits non-zero when a budget is exceeded or an externalization check fails.
+
+| Entry point | Max gzipped size |
+| --- | --- |
+| `dist/index.mjs` | 12 KB |
+| `dist/index.js` | 12 KB |
+| Any other `dist/*.mjs` or `dist/*.js` entry point | 25 KB (default) |
+
+The configured budgets live in `scripts/check-bundle-size.ts` (`BUNDLE_BUDGETS_KB` and `DEFAULT_BUNDLE_BUDGET_KB`). Update this table whenever a budget changes.
+
+The following peer dependencies must always remain external (never inlined into `dist/`):
+
+- `@stellar/stellar-sdk`
+- `@stellar/freighter-api`
+- `@albedo-link/intent`
 
 ## Adding Wallet Adapters
 
