@@ -42,3 +42,9 @@ We welcome contributions to `astral-loom-kit`! Please follow these guidelines to
 ## Adding Wallet Adapters
 
 To add support for another Stellar wallet, implement the `WalletAdapter` interface in `src/wallets/adapters.ts`, place the implementation in its own file (`src/wallets/<wallet>.ts`) with full unit tests (`src/wallets/<wallet>.test.ts`), and export it from `src/wallets/index.ts`.
+
+## Integration guides
+
+- [Architecture and errors](docs/ARCHITECTURE.md)
+- [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
+- [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
