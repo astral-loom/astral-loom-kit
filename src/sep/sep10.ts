@@ -2,6 +2,7 @@ import { StrKey, WebAuth } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { NetworkName, getNetwork } from '../network';
 import { WalletAdapter } from '../wallets';
+import { stripTrailingSlashes } from './domain';
 import { fetchStellarToml } from './toml';
 
 export interface Sep10AuthOptions {
@@ -42,7 +43,7 @@ export interface Sep10AuthResult {
 }
 
 function normalizeDomainHost(domain: string): string {
-  const trimmed = domain.trim().replace(/\/+$/, '');
+  const trimmed = stripTrailingSlashes(domain.trim());
   if (!trimmed) {
     throw new StellarKitError(
       StellarErrorCode.TRANSACTION_MALFORMED,

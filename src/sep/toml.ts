@@ -1,4 +1,5 @@
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
+import { stripTrailingSlashes } from './domain';
 
 export const DEFAULT_TOML_MAX_BYTES = 100 * 1024; // 100 KB per SEP-0001
 export const DEFAULT_TOML_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -533,7 +534,7 @@ export function parseStellarToml(raw: string): StellarToml {
 }
 
 function buildTomlUrl(domain: string, allowHttp: boolean): string {
-  const trimmed = domain.trim().replace(/\/+$/, '');
+  const trimmed = stripTrailingSlashes(domain.trim());
   if (!trimmed) {
     throw new StellarKitError(
       StellarErrorCode.TRANSACTION_MALFORMED,
