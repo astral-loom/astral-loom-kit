@@ -27,6 +27,26 @@ export enum StellarErrorCode {
   RATE_LIMITED = 'RATE_LIMITED',
   NETWORK_UNAVAILABLE = 'NETWORK_UNAVAILABLE',
   RPC_ERROR = 'RPC_ERROR',
+  // DEX / path payment operation codes
+  OVER_SOURCE_MAX = 'OVER_SOURCE_MAX',
+  UNDER_DEST_MIN = 'UNDER_DEST_MIN',
+  TOO_FEW_OFFERS = 'TOO_FEW_OFFERS',
+  CROSS_SELF = 'CROSS_SELF',
+  OFFER_NOT_FOUND = 'OFFER_NOT_FOUND',
+  // Account / trustline operation codes
+  ALREADY_EXISTS = 'ALREADY_EXISTS',
+  HAS_SUB_ENTRIES = 'HAS_SUB_ENTRIES',
+  IMMUTABLE_SET = 'IMMUTABLE_SET',
+  CANT_REVOKE = 'CANT_REVOKE',
+  INVALID_LIMIT = 'INVALID_LIMIT',
+  // Claimable balance / AMM operation codes
+  DOES_NOT_EXIST = 'DOES_NOT_EXIST',
+  CANNOT_CLAIM = 'CANNOT_CLAIM',
+  POOL_FULL = 'POOL_FULL',
+  BAD_PRICE = 'BAD_PRICE',
+  // Transaction-level precondition codes
+  TX_TOO_EARLY = 'TX_TOO_EARLY',
+  BAD_MIN_SEQ_AGE_OR_GAP = 'BAD_MIN_SEQ_AGE_OR_GAP',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
 
@@ -161,6 +181,72 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
   [StellarErrorCode.NETWORK_UNAVAILABLE]: {
     isRetryable: true,
     suggestedAction: 'The Stellar network endpoint is temporarily unavailable. Retry shortly.',
+  },
+  [StellarErrorCode.OVER_SOURCE_MAX]: {
+    isRetryable: true,
+    suggestedAction: 'Fetch a fresh path quote and raise sendMax, or retry when prices move back.',
+  },
+  [StellarErrorCode.UNDER_DEST_MIN]: {
+    isRetryable: true,
+    suggestedAction: 'Fetch a fresh path quote and lower destMin, or retry when prices move back.',
+  },
+  [StellarErrorCode.TOO_FEW_OFFERS]: {
+    isRetryable: true,
+    suggestedAction: 'Use a different path or a smaller amount; there is not enough liquidity.',
+  },
+  [StellarErrorCode.CROSS_SELF]: {
+    isRetryable: false,
+    suggestedAction: 'Cancel or adjust your own opposing offer before placing this one.',
+  },
+  [StellarErrorCode.OFFER_NOT_FOUND]: {
+    isRetryable: false,
+    suggestedAction: 'Reload the account offers; the offer ID no longer exists.',
+  },
+  [StellarErrorCode.ALREADY_EXISTS]: {
+    isRetryable: false,
+    suggestedAction: 'The account or entry already exists; use it instead of creating it again.',
+  },
+  [StellarErrorCode.HAS_SUB_ENTRIES]: {
+    isRetryable: false,
+    suggestedAction:
+      'Remove trustlines, offers, signers and data entries before merging or removing.',
+  },
+  [StellarErrorCode.IMMUTABLE_SET]: {
+    isRetryable: false,
+    suggestedAction: 'The account has AUTH_IMMUTABLE set, so these flags can no longer change.',
+  },
+  [StellarErrorCode.CANT_REVOKE]: {
+    isRetryable: false,
+    suggestedAction: 'Authorization cannot be revoked; the issuer lacks AUTH_REVOCABLE.',
+  },
+  [StellarErrorCode.INVALID_LIMIT]: {
+    isRetryable: false,
+    suggestedAction: 'Set a trustline limit at or above the current balance and liabilities.',
+  },
+  [StellarErrorCode.DOES_NOT_EXIST]: {
+    isRetryable: false,
+    suggestedAction: 'Reload the entry; the claimable balance, pool or entry no longer exists.',
+  },
+  [StellarErrorCode.CANNOT_CLAIM]: {
+    isRetryable: false,
+    suggestedAction: 'Check the claimant list and claim predicate before claiming again.',
+  },
+  [StellarErrorCode.POOL_FULL]: {
+    isRetryable: false,
+    suggestedAction: 'The liquidity pool reserves are at their maximum; deposit a smaller amount.',
+  },
+  [StellarErrorCode.BAD_PRICE]: {
+    isRetryable: false,
+    suggestedAction: 'Widen the min/max price bounds to match the current pool price.',
+  },
+  [StellarErrorCode.TX_TOO_EARLY]: {
+    isRetryable: true,
+    suggestedAction:
+      'Wait until the transaction minTime or ledger bound is reached, then resubmit.',
+  },
+  [StellarErrorCode.BAD_MIN_SEQ_AGE_OR_GAP]: {
+    isRetryable: true,
+    suggestedAction: 'Wait for the minimum sequence age or ledger gap to pass, then resubmit.',
   },
   [StellarErrorCode.RPC_ERROR]: {
     isRetryable: false,
@@ -438,6 +524,75 @@ function mapTransportOrRpcError(error: PotentialErrorObject): StellarKitError | 
   return null;
 }
 
+/**
+ * Additional Horizon operation result codes, checked in this fixed order after the
+ * original six codes so that mapping stays deterministic when several operations fail.
+ */
+const ADDITIONAL_OPERATION_CODES: ReadonlyArray<readonly [string, StellarErrorCode, string]> = [
+  [
+    'op_over_source_max',
+    StellarErrorCode.OVER_SOURCE_MAX,
+    'Path payment would need more than sendMax of the source asset.',
+  ],
+  [
+    'op_under_dest_min',
+    StellarErrorCode.UNDER_DEST_MIN,
+    'Path payment would deliver less than destMin of the destination asset.',
+  ],
+  [
+    'op_too_few_offers',
+    StellarErrorCode.TOO_FEW_OFFERS,
+    'Not enough offers on the DEX path to complete this conversion.',
+  ],
+  [
+    'op_cross_self',
+    StellarErrorCode.CROSS_SELF,
+    'Offer would cross another offer from the same account.',
+  ],
+  ['op_offer_not_found', StellarErrorCode.OFFER_NOT_FOUND, 'The referenced offer does not exist.'],
+  [
+    'op_already_exists',
+    StellarErrorCode.ALREADY_EXISTS,
+    'The account or ledger entry being created already exists.',
+  ],
+  [
+    'op_has_sub_entries',
+    StellarErrorCode.HAS_SUB_ENTRIES,
+    'Account still has sub-entries (trustlines, offers, signers or data).',
+  ],
+  [
+    'op_immutable_set',
+    StellarErrorCode.IMMUTABLE_SET,
+    'Account flags cannot change because AUTH_IMMUTABLE is set.',
+  ],
+  [
+    'op_cant_revoke',
+    StellarErrorCode.CANT_REVOKE,
+    'Issuer cannot revoke authorization for this trustline.',
+  ],
+  [
+    'op_invalid_limit',
+    StellarErrorCode.INVALID_LIMIT,
+    'Trustline limit is invalid or below the current balance.',
+  ],
+  [
+    'op_does_not_exist',
+    StellarErrorCode.DOES_NOT_EXIST,
+    'The claimable balance, liquidity pool or entry does not exist.',
+  ],
+  [
+    'op_cannot_claim',
+    StellarErrorCode.CANNOT_CLAIM,
+    'Account is not an eligible claimant or the claim predicate is not satisfied.',
+  ],
+  ['op_pool_full', StellarErrorCode.POOL_FULL, 'Liquidity pool reserves are full.'],
+  [
+    'op_bad_price',
+    StellarErrorCode.BAD_PRICE,
+    'Liquidity pool price is outside the requested min/max price bounds.',
+  ],
+];
+
 function mapResultCodes(
   resultCodes: HorizonResultCodes,
   originalError: unknown,
@@ -495,6 +650,11 @@ function mapResultCodes(
       meta,
     );
   }
+  for (const [opCode, code, message] of ADDITIONAL_OPERATION_CODES) {
+    if (opCodes.includes(opCode)) {
+      return new StellarKitError(code, message, originalError, meta);
+    }
+  }
 
   // Transaction-level codes
   if (txCode === 'tx_bad_seq') {
@@ -541,6 +701,22 @@ function mapResultCodes(
     return new StellarKitError(
       StellarErrorCode.NO_DESTINATION,
       'Source account does not exist on the Stellar network.',
+      originalError,
+      meta,
+    );
+  }
+  if (txCode === 'tx_too_early') {
+    return new StellarKitError(
+      StellarErrorCode.TX_TOO_EARLY,
+      'Transaction was submitted before its minimum time or ledger bound.',
+      originalError,
+      meta,
+    );
+  }
+  if (txCode === 'tx_bad_min_seq_age_or_gap') {
+    return new StellarKitError(
+      StellarErrorCode.BAD_MIN_SEQ_AGE_OR_GAP,
+      'Transaction minimum sequence age or ledger gap precondition is not yet met.',
       originalError,
       meta,
     );
