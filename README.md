@@ -193,3 +193,7 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
+
+## Account accounting, timebounds and signers
+
+See the [helper guide](docs/ACCOUNT_AND_SIGNER_HELPERS.md) for API examples, validation rules and transaction semantics.
