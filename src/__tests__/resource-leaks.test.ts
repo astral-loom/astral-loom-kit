@@ -282,6 +282,28 @@ describe('resource cleanup regressions', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('removes the AbortSignal listener even if transport close throws', () => {
+      const { server, payments } = createStreamServer();
+      const controller = new AbortController();
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+      const closeError = new Error('transport close failed');
+      const unsubscribe = streamAccountPayments({
+        publicKey,
+        network: 'testnet',
+        onPayment: () => {},
+        signal: controller.signal,
+        server,
+      });
+
+      payments[0].close.mockImplementation(() => {
+        throw closeError;
+      });
+
+      expect(unsubscribe).toThrow(closeError);
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('releases all abort listeners across 100 subscribe/unsubscribe cycles', () => {
       let added = 0;
       let removed = 0;
