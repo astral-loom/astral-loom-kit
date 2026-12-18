@@ -46,8 +46,8 @@ After `npm run build`, run `npm run check:bundle` to verify every `dist/*.mjs` a
 
 | Entry point | Max gzipped size |
 | --- | --- |
-| `dist/index.mjs` | 12 KB |
-| `dist/index.js` | 12 KB |
+| `dist/index.mjs` | 55 KB |
+| `dist/index.js` | 55 KB |
 | Any other `dist/*.mjs` or `dist/*.js` entry point | 25 KB (default) |
 
 The configured budgets live in `scripts/check-bundle-size.ts` (`BUNDLE_BUDGETS_KB` and `DEFAULT_BUNDLE_BUDGET_KB`). Update this table whenever a budget changes.
