@@ -4,6 +4,7 @@ import { StellarErrorCode, StellarKitError } from '../errors';
 import {
   HorizonLedgerRecord,
   HorizonPaymentRecord,
+  calculateReconnectDelay,
   HorizonStreamServerLike,
   NormalizedLedger,
   StreamCallbacks,
@@ -86,6 +87,7 @@ describe('streamAccountPayments', () => {
       baseReconnectDelayMs: 500,
       maxReconnectDelayMs: 2000,
       maxReconnectAttempts: 5,
+      random: () => 0.999999,
       server,
     });
 
@@ -169,6 +171,7 @@ describe('streamAccountPayments', () => {
       onPayment: () => {},
       signal: controller.signal,
       baseReconnectDelayMs: 1000,
+      random: () => 0.999999,
       server,
     });
 
@@ -243,6 +246,7 @@ describe('streamLedgers', () => {
       onLedger: (l) => ledgers.push(l),
       onError: (e) => errors.push(e),
       baseReconnectDelayMs: 250,
+      random: () => 0.999999,
       server,
     });
 
@@ -295,5 +299,38 @@ describe('streamLedgers', () => {
         onLedger: () => {},
       }),
     ).toThrow(StellarKitError);
+  });
+});
+
+describe('calculateReconnectDelay', () => {
+  it('preserves exact exponential delays when no random source is supplied', () => {
+    expect(calculateReconnectDelay(0, 500, 2000)).toBe(500);
+    expect(calculateReconnectDelay(2, 500, 2000)).toBe(2000);
+    expect(calculateReconnectDelay(5, 500, 2000)).toBe(2000);
+  });
+
+  it('calculates deterministic equal-jitter delays', () => {
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0)).toBe(250);
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0.5)).toBe(375);
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0.999999)).toBe(500);
+  });
+
+  it('caps exponential delays before applying jitter', () => {
+    expect(calculateReconnectDelay(5, 500, 2000, () => 0.999999)).toBe(2000);
+    expect(calculateReconnectDelay(5, 500, 2000, () => 0)).toBe(1000);
+  });
+
+  it('rejects random values outside the supported range', () => {
+    expect(() => calculateReconnectDelay(0, 500, 2000, () => -0.1)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, 500, 2000, () => 1)).toThrow(RangeError);
+  });
+
+  it('rejects invalid attempt and delay inputs', () => {
+    expect(() => calculateReconnectDelay(-1, 500, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(1.5, 500, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, -1, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, 500, Number.POSITIVE_INFINITY, () => 0.5)).toThrow(
+      RangeError,
+    );
   });
 });

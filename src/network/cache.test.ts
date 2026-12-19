@@ -194,6 +194,19 @@ describe('LoomRequestCache', () => {
     expect(cache.size).toBe(0);
   });
 
+  it('uses the injected Clock for deterministic TTL expiry', () => {
+    let currentTime = 1_000;
+    const clock = { now: () => currentTime };
+    const cache = new LoomRequestCache({ defaultTtlMs: 500, clock });
+
+    cache.set('clock:test', 'value');
+    expect(cache.get('clock:test')).toBe('value');
+
+    currentTime = 1_500;
+    expect(cache.get('clock:test')).toBeUndefined();
+    expect(cache.size).toBe(0);
+  });
+
   it('supports prefix invalidation and full clear', () => {
     const cache = new LoomRequestCache();
     cache.set('readContract:testnet:C1:symbol:[]', 'AAA');

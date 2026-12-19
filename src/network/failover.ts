@@ -1,5 +1,6 @@
 import { Horizon, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors/mapper';
+import { systemClock, type Clock } from '../utils/clock';
 
 export interface EndpointHealth {
   url: string;
@@ -24,7 +25,9 @@ export interface FailoverClientOptions<TClient> {
   timeoutMs?: number;
   /** Explicitly allow plain HTTP endpoints (e.g. local dev). Defaults to false (HTTPS only). */
   allowHttp?: boolean;
-  /** Optional clock function for deterministic testing. Defaults to `Date.now`. */
+  /** Optional clock for deterministic testing. Defaults to the system clock. */
+  clock?: Clock;
+  /** Legacy clock function for deterministic testing. Takes precedence over `clock`. */
   now?: () => number;
   /** Optional factory to instantiate or mock the underlying client per endpoint URL. */
   clientFactory?: (url: string, allowHttp: boolean) => TClient;
@@ -119,7 +122,7 @@ export class FailoverNetworkClient<TClient> {
   private readonly failureThreshold: number;
   private readonly cooldownMs: number;
   private readonly timeoutMs: number;
-  private readonly now: () => number;
+  private readonly clock: Clock;
 
   constructor(
     options: FailoverClientOptions<TClient>,
@@ -138,7 +141,7 @@ export class FailoverNetworkClient<TClient> {
     this.failureThreshold = Math.max(1, options.failureThreshold ?? 3);
     this.cooldownMs = Math.max(0, options.cooldownMs ?? 30_000);
     this.timeoutMs = Math.max(0, options.timeoutMs ?? 15_000);
-    this.now = options.now ?? Date.now;
+    this.clock = options.now ? { now: options.now } : (options.clock ?? systemClock);
 
     this.states = options.endpoints.map((url) => {
       validateEndpointUrl(url, allowHttp);
@@ -174,7 +177,7 @@ export class FailoverNetworkClient<TClient> {
         );
         state.consecutiveFailures = 0;
         state.cooldownUntil = null;
-        state.lastSuccessAt = this.now();
+        state.lastSuccessAt = this.clock.now();
         return result;
       } catch (error) {
         const mapped = mapStellarError(error);
@@ -184,7 +187,7 @@ export class FailoverNetworkClient<TClient> {
           throw mapped;
         }
 
-        const currentTime = this.now();
+        const currentTime = this.clock.now();
         state.consecutiveFailures += 1;
         state.totalFailures += 1;
         state.lastFailureAt = currentTime;
@@ -217,7 +220,7 @@ export class FailoverNetworkClient<TClient> {
    * Returns a point-in-time health snapshot for every configured endpoint.
    */
   public getEndpointHealth(): EndpointHealth[] {
-    const currentTime = this.now();
+    const currentTime = this.clock.now();
     return this.states.map((state) => {
       const inCooldown = state.cooldownUntil !== null && currentTime < state.cooldownUntil;
       return {
@@ -250,7 +253,7 @@ export class FailoverNetworkClient<TClient> {
   }
 
   private getOrderedCandidates(): EndpointState<TClient>[] {
-    const currentTime = this.now();
+    const currentTime = this.clock.now();
     const available: EndpointState<TClient>[] = [];
     const coolingDown: EndpointState<TClient>[] = [];
 

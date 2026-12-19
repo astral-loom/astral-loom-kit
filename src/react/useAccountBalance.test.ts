@@ -267,6 +267,42 @@ describe('useAccountBalance', () => {
     expect(state.data?.nativeBalance).toBe('500.0000000');
   });
 
+  it('uses an injected Clock to expire cached balances deterministically', async () => {
+    const pk = Keypair.random().publicKey();
+    let currentTime = 1_000;
+    const clock = { now: () => currentTime };
+    const summary1 = makeSummary(pk, '100.0000000');
+    const summary2 = makeSummary(pk, '200.0000000');
+    const fetcher = vi.fn().mockResolvedValueOnce(summary1).mockResolvedValueOnce(summary2);
+    const options = {
+      publicKey: pk,
+      network: 'testnet' as const,
+      cacheTtlMs: 100,
+      clock,
+      fetcher,
+    };
+
+    renderHook(() => useAccountBalance(options));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    resetHarness();
+    currentTime = 1_050;
+    const cachedState = renderHook(() => useAccountBalance(options));
+    expect(cachedState.data).toEqual(summary1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    resetHarness();
+    currentTime = 1_101;
+    renderHook(() => useAccountBalance(options));
+    await Promise.resolve();
+    await Promise.resolve();
+    const refreshedState = renderHook(() => useAccountBalance(options));
+    expect(refreshedState.data).toEqual(summary2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('polls on refreshIntervalMs and tears down the timer on unmount', async () => {
     vi.useFakeTimers();
     const pk = Keypair.random().publicKey();

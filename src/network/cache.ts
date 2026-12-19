@@ -1,3 +1,5 @@
+import { systemClock, type Clock } from '../utils/clock';
+
 export interface LoomRequestCacheOptions {
   /** Maximum number of resolved entries kept in the cache. Defaults to 256. */
   maxEntries?: number;
@@ -5,6 +7,8 @@ export interface LoomRequestCacheOptions {
   defaultTtlMs?: number;
   /** Optional clock function for deterministic testing. Defaults to `Date.now`. */
   now?: () => number;
+  /** Optional shared clock for deterministic time-dependent behavior. */
+  clock?: Clock;
 }
 
 interface CacheEntry<T> {
@@ -20,7 +24,7 @@ interface CacheEntry<T> {
 export class LoomRequestCache {
   private readonly maxEntries: number;
   private readonly defaultTtlMs: number;
-  private readonly now: () => number;
+  private readonly clock: Clock;
   private readonly entries = new Map<string, CacheEntry<unknown>>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
@@ -37,7 +41,7 @@ export class LoomRequestCache {
 
     this.maxEntries = maxEntries;
     this.defaultTtlMs = defaultTtlMs;
-    this.now = options.now ?? (() => Date.now());
+    this.clock = options.now ? { now: options.now } : (options.clock ?? systemClock);
   }
 
   /** Number of currently stored (possibly unexpired) entries in the cache. */
@@ -57,7 +61,7 @@ export class LoomRequestCache {
     if (!entry) {
       return undefined;
     }
-    if (entry.expiresAt <= this.now()) {
+    if (entry.expiresAt <= this.clock.now()) {
       this.entries.delete(key);
       return undefined;
     }
@@ -83,7 +87,7 @@ export class LoomRequestCache {
 
     this.entries.set(key, {
       value,
-      expiresAt: this.now() + effectiveTtl,
+      expiresAt: this.clock.now() + effectiveTtl,
     });
 
     while (this.entries.size > this.maxEntries) {
@@ -165,7 +169,7 @@ export class LoomRequestCache {
   }
 
   private pruneExpired(): void {
-    const current = this.now();
+    const current = this.clock.now();
     for (const [key, entry] of this.entries.entries()) {
       if (entry.expiresAt <= current) {
         this.entries.delete(key);

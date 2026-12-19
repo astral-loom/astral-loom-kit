@@ -89,6 +89,34 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     expect(client.getEndpointHealth()[0].healthy).toBe(true);
   });
 
+  it('uses an injected Clock for deterministic endpoint cooldowns', async () => {
+    let currentTime = 50_000;
+    const clock = { now: () => currentTime };
+    const client = new FailoverNetworkClient<MockClient>(
+      {
+        endpoints: ['https://primary.clock.example', 'https://backup.clock.example'],
+        failureThreshold: 1,
+        cooldownMs: 5_000,
+        clock,
+      },
+      (url) => ({ url }),
+    );
+
+    await expect(
+      client.execute(async (c) => {
+        if (c.url === 'https://primary.clock.example') {
+          throw { response: { status: 503 } };
+        }
+        return 'backup';
+      }),
+    ).resolves.toBe('backup');
+
+    expect(client.getEndpointHealth()[0].cooldownUntil).toBe(55_000);
+
+    currentTime = 55_000;
+    expect(client.getEndpointHealth()[0].healthy).toBe(true);
+  });
+
   it('does NOT fail over on deterministic 400 client or simulation errors', async () => {
     const client = new FailoverNetworkClient<MockClient>(
       {

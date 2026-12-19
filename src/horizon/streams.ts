@@ -6,6 +6,38 @@ const DEFAULT_MAX_RECONNECT_ATTEMPTS = 10;
 const DEFAULT_BASE_RECONNECT_DELAY_MS = 1000;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 30_000;
 
+/**
+ * Calculates a capped exponential reconnect delay.
+ * Equal jitter is applied only when a random source is provided.
+ */
+export function calculateReconnectDelay(
+  attempt: number,
+  baseDelayMs: number,
+  maxDelayMs: number,
+  random?: () => number,
+): number {
+  if (!Number.isInteger(attempt) || attempt < 0) {
+    throw new RangeError('Reconnect attempt must be a non-negative integer.');
+  }
+  if (!Number.isFinite(baseDelayMs) || baseDelayMs < 0) {
+    throw new RangeError('Base reconnect delay must be a non-negative finite number.');
+  }
+  if (!Number.isFinite(maxDelayMs) || maxDelayMs < 0) {
+    throw new RangeError('Maximum reconnect delay must be a non-negative finite number.');
+  }
+
+  const exponentialDelay = Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+  if (!random) return exponentialDelay;
+
+  const randomValue = random();
+
+  if (!Number.isFinite(randomValue) || randomValue < 0 || randomValue >= 1) {
+    throw new RangeError('Random source must return a finite number in [0, 1).');
+  }
+
+  return Math.ceil(exponentialDelay * (0.5 + randomValue * 0.5));
+}
+
 export interface HorizonPaymentRecord {
   id: string;
   paging_token: string;
@@ -73,6 +105,7 @@ export interface BaseStreamOptions {
   maxReconnectAttempts?: number;
   baseReconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
+  random?: () => number;
   server?: Horizon.Server | HorizonStreamServerLike;
 }
 
@@ -91,6 +124,7 @@ interface ResilientStreamConfig<TRecord> {
   maxReconnectAttempts?: number;
   baseReconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
+  random?: () => number;
   onRecord: (record: TRecord) => void;
   onError?: (error: StellarKitError) => void;
   openStream: (cursor: string, callbacks: StreamCallbacks<TRecord>) => () => void;
@@ -104,6 +138,7 @@ function createResilientStream<TRecord>(config: ResilientStreamConfig<TRecord>):
     maxReconnectAttempts = DEFAULT_MAX_RECONNECT_ATTEMPTS,
     baseReconnectDelayMs = DEFAULT_BASE_RECONNECT_DELAY_MS,
     maxReconnectDelayMs = DEFAULT_MAX_RECONNECT_DELAY_MS,
+    random,
     onRecord,
     onError,
     openStream,
@@ -160,9 +195,11 @@ function createResilientStream<TRecord>(config: ResilientStreamConfig<TRecord>):
     if (closed || reconnectAttempts >= maxReconnectAttempts) {
       return;
     }
-    const delay = Math.min(
-      baseReconnectDelayMs * Math.pow(2, reconnectAttempts),
+    const delay = calculateReconnectDelay(
+      reconnectAttempts,
+      baseReconnectDelayMs,
       maxReconnectDelayMs,
+      random,
     );
     reconnectAttempts += 1;
     clearReconnectTimer();
@@ -248,6 +285,7 @@ export function streamAccountPayments(options: StreamAccountPaymentsOptions): ()
     maxReconnectAttempts,
     baseReconnectDelayMs,
     maxReconnectDelayMs,
+    random,
     server,
   } = options;
 
@@ -266,6 +304,7 @@ export function streamAccountPayments(options: StreamAccountPaymentsOptions): ()
     maxReconnectAttempts,
     baseReconnectDelayMs,
     maxReconnectDelayMs,
+    random,
     onRecord: onPayment,
     onError,
     getPagingToken: (record) =>
@@ -304,6 +343,7 @@ export function streamLedgers(options: StreamLedgersOptions): () => void {
     maxReconnectAttempts,
     baseReconnectDelayMs,
     maxReconnectDelayMs,
+    random,
     server,
   } = options;
 
@@ -315,6 +355,7 @@ export function streamLedgers(options: StreamLedgersOptions): () => void {
     maxReconnectAttempts,
     baseReconnectDelayMs,
     maxReconnectDelayMs,
+    random,
     onRecord: (record) => onLedger(normalizeLedgerRecord(record)),
     onError,
     getPagingToken: (record) =>

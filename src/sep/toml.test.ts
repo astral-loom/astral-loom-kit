@@ -110,6 +110,34 @@ describe('SEP-0001 stellar.toml resolver', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it('uses an injected Clock for deterministic cache expiry', async () => {
+    let currentTime = 1_000;
+    const clock = { now: () => currentTime };
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => mockResponse('VERSION = "2.0.0"\n'));
+
+    await fetchStellarToml('clock-cache.example.com', {
+      fetchFn,
+      cacheTtlMs: 500,
+      clock,
+    });
+    await fetchStellarToml('clock-cache.example.com', {
+      fetchFn,
+      cacheTtlMs: 500,
+      clock,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    currentTime = 1_500;
+    await fetchStellarToml('clock-cache.example.com', {
+      fetchFn,
+      cacheTtlMs: 500,
+      clock,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('enforces HTTPS by default and allows HTTP only when allowHttp is true', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(mockResponse('VERSION = "2.0.0"\n'));
 

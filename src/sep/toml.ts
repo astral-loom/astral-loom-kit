@@ -1,4 +1,5 @@
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
+import { systemClock, type Clock } from '../utils/clock';
 import { stripTrailingSlashes } from './domain';
 
 export const DEFAULT_TOML_MAX_BYTES = 100 * 1024; // 100 KB per SEP-0001
@@ -16,6 +17,8 @@ export interface FetchStellarTomlOptions {
   maxBytes?: number;
   /** Injectable fetch implementation for testing or custom transports. */
   fetchFn?: typeof fetch;
+  /** Optional clock for deterministic cache expiry. Defaults to the system clock. */
+  clock?: Clock;
   /** Optional AbortSignal to cancel the network request. */
   signal?: AbortSignal;
 }
@@ -599,11 +602,12 @@ export async function fetchStellarToml(
     cacheTtlMs = DEFAULT_TOML_CACHE_TTL_MS,
     maxBytes = DEFAULT_TOML_MAX_BYTES,
     fetchFn = fetch,
+    clock = systemClock,
     signal,
   } = options;
 
   const url = buildTomlUrl(domain, allowHttp);
-  const now = Date.now();
+  const now = clock.now();
 
   if (cacheTtlMs > 0) {
     const cached = tomlCache.get(url);
@@ -660,7 +664,7 @@ export async function fetchStellarToml(
   if (cacheTtlMs > 0) {
     tomlCache.set(url, {
       data: parsed,
-      expiresAt: Date.now() + cacheTtlMs,
+      expiresAt: clock.now() + cacheTtlMs,
     });
   }
 

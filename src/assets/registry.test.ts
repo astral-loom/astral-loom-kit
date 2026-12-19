@@ -42,19 +42,20 @@ describe('AssetRegistry', () => {
     expect(r.get('USD:' + issuer)).toBeUndefined();
   });
   it('expires cached URLs and preserves the previous list on failure', async () => {
-    vi.useFakeTimers();
+    let currentTime = 1_000;
+    const clock = { now: () => currentTime };
     const request = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ assets: [usd] }))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     vi.stubGlobal('fetch', request);
-    const r = new AssetRegistry('testnet', 100);
+    const r = new AssetRegistry('testnet', 100, clock);
     const url = 'https://anchor.example/list';
     await r.load(url);
     await r.load([]);
     await r.load(url);
     expect(request).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(100);
+    currentTime += 100;
     await expect(r.load(url)).rejects.toBeInstanceOf(StellarKitError);
     expect(request).toHaveBeenCalledTimes(2);
     expect(r.search('dollar')).toHaveLength(1);
