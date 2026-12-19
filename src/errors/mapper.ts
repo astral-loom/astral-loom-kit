@@ -467,7 +467,7 @@ function mapTransportOrRpcError(error: PotentialErrorObject): StellarKitError | 
       StellarErrorCode.RATE_LIMITED,
       'Rate limit exceeded by Stellar endpoint. Please retry later.',
       error,
-      { isRetryable: true, retryAfterMs },
+      { isRetryable: true, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
     );
   }
   if (httpStatus === 504) {
