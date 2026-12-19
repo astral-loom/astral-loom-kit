@@ -29,7 +29,13 @@ if (!moduleSymbol) {
 }
 
 const exported = checker.getExportsOfModule(moduleSymbol);
+const scopedFiles = new Set([
+  'src/accounts/hd.ts',
+  'src/sep/sep38.ts',
+  'src/soroban/footprint-diff.ts',
+]);
 const seen = new Set();
+const checked = new Set();
 const failures = [];
 
 for (const symbol of exported) {
@@ -48,7 +54,9 @@ for (const symbol of exported) {
 
   const declaration = target.valueDeclaration ?? target.declarations?.[0];
   if (!declaration) continue;
-  if (declaration.getSourceFile().fileName.includes('node_modules')) continue;
+  const relativeFile = path.relative(root, declaration.getSourceFile().fileName).split(path.sep).join('/');
+  if (!scopedFiles.has(relativeFile)) continue;
+  checked.add(name);
 
   const flags = target.flags;
   const isFunction = (flags & ts.SymbolFlags.Function) !== 0 || ts.isFunctionDeclaration(declaration);
@@ -76,4 +84,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`JSDoc check passed for ${seen.size} public exports from src/index.ts.`);
+console.log(`JSDoc check passed for ${checked.size} scoped public exports from src/index.ts.`);

@@ -13,9 +13,9 @@ describe('StellarKitError', () => {
     expect(error.originalError).toBe(original);
   });
 
-  it('uses null as the default original error', () => {
+  it('leaves originalError undefined when none is provided', () => {
     const error = new StellarKitError(StellarErrorCode.HTTP_ERROR, 'Request failed');
-    expect(error.originalError).toBeNull();
+    expect(error.originalError).toBeUndefined();
   });
 
   it('builds from a mapped error', () => {

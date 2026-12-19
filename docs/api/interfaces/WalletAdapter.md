@@ -6,19 +6,14 @@
 
 # Interface: WalletAdapter
 
-Defined in: [wallets/adapters.ts:21](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L21)
+Defined in: wallets/adapters.ts:10
 
 Interface for Wallet Adapters.
-Implement this interface to add support for new wallets (e.g., Albedo, xBull).
+Implement this interface to add support for new wallets (e.g., Freighter, Albedo, xBull).
 
-## Example
+## Extended by
 
-```ts
-import type { WalletAdapter } from 'astral-loom-kit';
-
-const wallet: WalletAdapter = new MyWalletAdapter();
-const publicKey = await wallet.connect();
-```
+- [`WatchableWalletAdapter`](WatchableWalletAdapter.md)
 
 ## Methods
 
@@ -26,15 +21,27 @@ const publicKey = await wallet.connect();
 
 > **connect**(): `Promise`\<`string`\>
 
-Defined in: [wallets/adapters.ts:27](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L27)
+Defined in: wallets/adapters.ts:12
 
-Connects to the wallet and returns the public key.
+Connects to the wallet and returns the public key
 
 #### Returns
 
 `Promise`\<`string`\>
 
-The connected account public key.
+***
+
+### disconnect()?
+
+> `optional` **disconnect**(): `void` \| `Promise`\<`void`\>
+
+Defined in: wallets/adapters.ts:20
+
+Optional hook to clear local adapter session state
+
+#### Returns
+
+`void` \| `Promise`\<`void`\>
 
 ***
 
@@ -42,9 +49,9 @@ The connected account public key.
 
 > **getPublicKey**(): `Promise`\<`string` \| `null`\>
 
-Defined in: [wallets/adapters.ts:29](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L29)
+Defined in: wallets/adapters.ts:14
 
-Gets the public key if already connected.
+Gets the public key if already connected
 
 #### Returns
 
@@ -56,9 +63,9 @@ Gets the public key if already connected.
 
 > **isConnected**(): `Promise`\<`boolean`\>
 
-Defined in: [wallets/adapters.ts:39](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L39)
+Defined in: wallets/adapters.ts:18
 
-Checks if the wallet is connected.
+Checks if the wallet is available/connected
 
 #### Returns
 
@@ -70,9 +77,9 @@ Checks if the wallet is connected.
 
 > **signTransaction**(`transaction`, `network`): `Promise`\<`string`\>
 
-Defined in: [wallets/adapters.ts:37](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L37)
+Defined in: wallets/adapters.ts:16
 
-Signs a transaction.
+Signs a transaction
 
 #### Parameters
 
@@ -80,16 +87,10 @@ Signs a transaction.
 
 `Transaction`
 
-Transaction to sign.
-
 ##### network
 
-[`NetworkName`](../type-aliases/NetworkName.md)
-
-Network used for the signature.
+[`CustomNetworkName`](../type-aliases/CustomNetworkName.md)
 
 #### Returns
 
 `Promise`\<`string`\>
-
-The signed transaction XDR.

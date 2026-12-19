@@ -6,35 +6,23 @@
 
 # Function: getNetwork()
 
-> **getNetwork**(`name`): [`NetworkConfig`](../interfaces/NetworkConfig.md)
+> **getNetwork**(`name`, `overrides?`): [`NetworkConfig`](../interfaces/NetworkConfig.md)
 
-Defined in: [network/config.ts:83](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/network/config.ts#L83)
+Defined in: network/config.ts:178
 
-Retrieves the network configuration for a given network name.
+Retrieves the network configuration for a given network name,
+with optional custom Horizon or Soroban RPC URL overrides.
 
 ## Parameters
 
 ### name
 
-[`NetworkName`](../type-aliases/NetworkName.md)
+[`CustomNetworkName`](../type-aliases/CustomNetworkName.md)
 
-Network name to look up.
+### overrides?
+
+[`NetworkOverrides`](../interfaces/NetworkOverrides.md)
 
 ## Returns
 
 [`NetworkConfig`](../interfaces/NetworkConfig.md)
-
-The matching network configuration.
-
-## Throws
-
-When the network name is unknown.
-
-## Example
-
-```ts
-import { getNetwork } from 'astral-loom-kit';
-
-const config = getNetwork('testnet');
-console.log(config.networkPassphrase);
-```

@@ -6,24 +6,11 @@
 
 # Interface: BuildPaymentParams
 
-Defined in: [transactions/helpers.ts:22](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L22)
+Defined in: transactions/helpers.ts:137
 
-Parameters for building a single Stellar payment transaction.
+## Extends
 
-## Example
-
-```ts
-import type { BuildPaymentParams } from 'astral-loom-kit';
-
-const params: BuildPaymentParams = {
-  source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-  sourceSequence: '100',
-  destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
-  assetCode: 'XLM',
-  amount: '10',
-  network: 'testnet',
-};
-```
+- [`CommonTxParams`](CommonTxParams.md)
 
 ## Properties
 
@@ -31,9 +18,7 @@ const params: BuildPaymentParams = {
 
 > **amount**: `string`
 
-Defined in: [transactions/helpers.ts:34](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L34)
-
-Amount to send as a decimal string.
+Defined in: transactions/helpers.ts:141
 
 ***
 
@@ -41,9 +26,7 @@ Amount to send as a decimal string.
 
 > **assetCode**: `string`
 
-Defined in: [transactions/helpers.ts:30](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L30)
-
-Asset code, for example `XLM` or `USDC`.
+Defined in: transactions/helpers.ts:139
 
 ***
 
@@ -51,9 +34,7 @@ Asset code, for example `XLM` or `USDC`.
 
 > `optional` **assetIssuer?**: `string`
 
-Defined in: [transactions/helpers.ts:32](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L32)
-
-Asset issuer public key. Omit for native XLM.
+Defined in: transactions/helpers.ts:140
 
 ***
 
@@ -61,9 +42,7 @@ Asset issuer public key. Omit for native XLM.
 
 > **destination**: `string`
 
-Defined in: [transactions/helpers.ts:28](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L28)
-
-Destination account public key (G...).
+Defined in: transactions/helpers.ts:138
 
 ***
 
@@ -71,19 +50,51 @@ Destination account public key (G...).
 
 > `optional` **fee?**: `string`
 
-Defined in: [transactions/helpers.ts:38](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L38)
+Defined in: transactions/helpers.ts:128
 
-Optional transaction fee in stroops. Defaults to the network base fee.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`fee`](CommonTxParams.md#fee)
+
+***
+
+### memo?
+
+> `optional` **memo?**: `Memo`\<`MemoType`\>
+
+Defined in: transactions/helpers.ts:132
+
+Optional Stellar transaction memo.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`memo`](CommonTxParams.md#memo)
 
 ***
 
 ### network
 
-> **network**: [`NetworkName`](../type-aliases/NetworkName.md)
+> **network**: [`CustomNetworkName`](../type-aliases/CustomNetworkName.md)
 
-Defined in: [transactions/helpers.ts:36](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L36)
+Defined in: transactions/helpers.ts:127
 
-Target Stellar network name.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`network`](CommonTxParams.md#network)
+
+***
+
+### preconditions?
+
+> `optional` **preconditions?**: [`TransactionPreconditionsInput`](TransactionPreconditionsInput.md)
+
+Defined in: transactions/helpers.ts:134
+
+Optional CAP-21 transaction preconditions.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`preconditions`](CommonTxParams.md#preconditions)
 
 ***
 
@@ -91,9 +102,11 @@ Target Stellar network name.
 
 > **source**: `string`
 
-Defined in: [transactions/helpers.ts:24](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L24)
+Defined in: transactions/helpers.ts:125
 
-Source account public key (G...).
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`source`](CommonTxParams.md#source)
 
 ***
 
@@ -101,6 +114,22 @@ Source account public key (G...).
 
 > **sourceSequence**: `string`
 
-Defined in: [transactions/helpers.ts:26](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/transactions/helpers.ts#L26)
+Defined in: transactions/helpers.ts:126
 
-Current sequence number of the source account as a string.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`sourceSequence`](CommonTxParams.md#sourcesequence)
+
+***
+
+### timeout?
+
+> `optional` **timeout?**: `number`
+
+Defined in: transactions/helpers.ts:130
+
+Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`timeout`](CommonTxParams.md#timeout)

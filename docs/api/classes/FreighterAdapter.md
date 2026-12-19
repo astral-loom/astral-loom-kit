@@ -6,19 +6,10 @@
 
 # Class: FreighterAdapter
 
-Defined in: [wallets/adapters.ts:54](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L54)
+Defined in: wallets/adapters.ts:46
 
-Wallet adapter for the Freighter browser wallet.
-
-## Example
-
-```ts
-import { FreighterAdapter } from 'astral-loom-kit';
-
-const wallet = new FreighterAdapter();
-const publicKey = await wallet.connect();
-console.log(publicKey);
-```
+Interface for Wallet Adapters.
+Implement this interface to add support for new wallets (e.g., Freighter, Albedo, xBull).
 
 ## Implements
 
@@ -28,7 +19,15 @@ console.log(publicKey);
 
 ### Constructor
 
-> **new FreighterAdapter**(): `FreighterAdapter`
+> **new FreighterAdapter**(`options?`): `FreighterAdapter`
+
+Defined in: wallets/adapters.ts:49
+
+#### Parameters
+
+##### options?
+
+[`WalletAdapterOptions`](../interfaces/WalletAdapterOptions.md) = `{}`
 
 #### Returns
 
@@ -40,28 +39,13 @@ console.log(publicKey);
 
 > **connect**(): `Promise`\<`string`\>
 
-Defined in: [wallets/adapters.ts:69](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L69)
+Defined in: wallets/adapters.ts:59
 
-Connect to Freighter and return the active public key.
+Connects to the wallet and returns the public key
 
 #### Returns
 
 `Promise`\<`string`\>
-
-The connected account public key.
-
-#### Throws
-
-A mapped error when Freighter is unavailable or rejects access.
-
-#### Example
-
-```ts
-import { FreighterAdapter } from 'astral-loom-kit';
-
-const wallet = new FreighterAdapter();
-const publicKey = await wallet.connect();
-```
 
 #### Implementation of
 
@@ -73,24 +57,13 @@ const publicKey = await wallet.connect();
 
 > **getPublicKey**(): `Promise`\<`string` \| `null`\>
 
-Defined in: [wallets/adapters.ts:96](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L96)
+Defined in: wallets/adapters.ts:79
 
-Read the public key if Freighter is already connected.
+Gets the public key if already connected
 
 #### Returns
 
 `Promise`\<`string` \| `null`\>
-
-The public key, or `null` when Freighter is unavailable or locked.
-
-#### Example
-
-```ts
-import { FreighterAdapter } from 'astral-loom-kit';
-
-const wallet = new FreighterAdapter();
-const publicKey = await wallet.getPublicKey();
-```
 
 #### Implementation of
 
@@ -102,24 +75,13 @@ const publicKey = await wallet.getPublicKey();
 
 > **isConnected**(): `Promise`\<`boolean`\>
 
-Defined in: [wallets/adapters.ts:150](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L150)
+Defined in: wallets/adapters.ts:110
 
-Check whether Freighter is installed and available.
+Checks if the wallet is available/connected
 
 #### Returns
 
 `Promise`\<`boolean`\>
-
-`true` when Freighter reports a connection.
-
-#### Example
-
-```ts
-import { FreighterAdapter } from 'astral-loom-kit';
-
-const wallet = new FreighterAdapter();
-console.log(await wallet.isConnected());
-```
 
 #### Implementation of
 
@@ -131,9 +93,9 @@ console.log(await wallet.isConnected());
 
 > **signTransaction**(`transaction`, `network`): `Promise`\<`string`\>
 
-Defined in: [wallets/adapters.ts:124](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/wallets/adapters.ts#L124)
+Defined in: wallets/adapters.ts:92
 
-Ask Freighter to sign a transaction.
+Signs a transaction
 
 #### Parameters
 
@@ -141,32 +103,13 @@ Ask Freighter to sign a transaction.
 
 `Transaction`
 
-Transaction to sign.
-
 ##### network
 
-[`NetworkName`](../type-aliases/NetworkName.md)
-
-Network passphrase to sign with.
+[`CustomNetworkName`](../type-aliases/CustomNetworkName.md)
 
 #### Returns
 
 `Promise`\<`string`\>
-
-The signed transaction XDR.
-
-#### Throws
-
-A mapped error when signing fails.
-
-#### Example
-
-```ts
-import { FreighterAdapter } from 'astral-loom-kit';
-
-const wallet = new FreighterAdapter();
-const signedXdr = await wallet.signTransaction(transaction, 'testnet');
-```
 
 #### Implementation of
 

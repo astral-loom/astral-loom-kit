@@ -73,9 +73,9 @@
     "node": ">=22.0.0"
   },
   "peerDependencies": {
-    "@stellar/stellar-sdk": ">=17.0.0",
     "@albedo-link/intent": ">=0.13.0",
     "@stellar/freighter-api": ">=6.0.0",
+    "@stellar/stellar-sdk": ">=17.0.0",
     "react": ">=18.0.0"
   },
   "peerDependenciesMeta": {
@@ -98,6 +98,8 @@
     "eslint": "^10.9.1",
     "prettier": "^3.9.10",
     "tsup": "^8.5.1",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^5.0.0",
     "typescript-eslint": "^8.67.0",
     "vitest": "^5.1.2"

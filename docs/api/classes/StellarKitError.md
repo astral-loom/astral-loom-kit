@@ -6,24 +6,10 @@
 
 # Class: StellarKitError
 
-Defined in: [errors/mapper.ts:79](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L79)
+Defined in: errors/mapper.ts:352
 
-Error thrown by Astral Loom Kit helpers. It extends the built-in `Error` and
-carries a stable [StellarErrorCode](../enumerations/StellarErrorCode.md) plus the original error value.
-
-## Example
-
-```ts
-import { StellarKitError, StellarErrorCode } from 'astral-loom-kit';
-
-try {
-  throw new StellarKitError(StellarErrorCode.VALIDATION_ERROR, 'Invalid asset');
-} catch (error) {
-  if (error instanceof StellarKitError) {
-    console.log(error.code, error.message);
-  }
-}
-```
+Typed Error subclass returned and thrown by Astral Loom Kit helpers.
+Preserves `instanceof Error`, stack traces, and structured Stellar error codes.
 
 ## Extends
 
@@ -37,11 +23,9 @@ try {
 
 ### Constructor
 
-> **new StellarKitError**(`code`, `message`, `originalError?`): `StellarKitError`
+> **new StellarKitError**(`code`, `message`, `originalError?`, `meta?`): `StellarKitError`
 
-Defined in: [errors/mapper.ts:92](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L92)
-
-Create a new `StellarKitError`.
+Defined in: errors/mapper.ts:362
 
 #### Parameters
 
@@ -49,19 +33,17 @@ Create a new `StellarKitError`.
 
 [`StellarErrorCode`](../enumerations/StellarErrorCode.md)
 
-Stable error code for the failure.
-
 ##### message
 
 `string`
-
-Human-readable explanation of the failure.
 
 ##### originalError?
 
 `unknown`
 
-The original error value, if any.
+##### meta?
+
+[`StellarKitErrorMeta`](../interfaces/StellarKitErrorMeta.md)
 
 #### Returns
 
@@ -73,13 +55,23 @@ The original error value, if any.
 
 ## Properties
 
+### anchorError?
+
+> `readonly` `optional` **anchorError?**: [`AnchorErrorMetadata`](../interfaces/AnchorErrorMetadata.md)
+
+Defined in: errors/mapper.ts:360
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`anchorError`](../interfaces/MappedError.md#anchorerror)
+
+***
+
 ### code
 
 > `readonly` **code**: [`StellarErrorCode`](../enumerations/StellarErrorCode.md)
 
-Defined in: [errors/mapper.ts:81](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L81)
-
-Stable error code for the failure.
+Defined in: errors/mapper.ts:353
 
 #### Implementation of
 
@@ -87,30 +79,117 @@ Stable error code for the failure.
 
 ***
 
+### isRetryable
+
+> `readonly` **isRetryable**: `boolean`
+
+Defined in: errors/mapper.ts:355
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`isRetryable`](../interfaces/MappedError.md#isretryable)
+
+***
+
 ### originalError
 
 > `readonly` **originalError**: `unknown`
 
-Defined in: [errors/mapper.ts:83](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L83)
-
-The original error value before mapping.
+Defined in: errors/mapper.ts:354
 
 #### Implementation of
 
 [`MappedError`](../interfaces/MappedError.md).[`originalError`](../interfaces/MappedError.md#originalerror)
 
+***
+
+### resultCodes?
+
+> `readonly` `optional` **resultCodes?**: [`HorizonResultCodes`](../interfaces/HorizonResultCodes.md)
+
+Defined in: errors/mapper.ts:356
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`resultCodes`](../interfaces/MappedError.md#resultcodes)
+
+***
+
+### retryAfterMs?
+
+> `readonly` `optional` **retryAfterMs?**: `number`
+
+Defined in: errors/mapper.ts:357
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`retryAfterMs`](../interfaces/MappedError.md#retryafterms)
+
+***
+
+### sorobanError?
+
+> `readonly` `optional` **sorobanError?**: [`ParsedSorobanError`](../interfaces/ParsedSorobanError.md)
+
+Defined in: errors/mapper.ts:359
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`sorobanError`](../interfaces/MappedError.md#sorobanerror)
+
+***
+
+### suggestedAction
+
+> `readonly` **suggestedAction**: `string`
+
+Defined in: errors/mapper.ts:358
+
+#### Implementation of
+
+[`MappedError`](../interfaces/MappedError.md).[`suggestedAction`](../interfaces/MappedError.md#suggestedaction)
+
 ## Methods
+
+### toJSON()
+
+> **toJSON**(): [`SerializedStellarKitError`](../interfaces/SerializedStellarKitError.md)
+
+Defined in: errors/mapper.ts:422
+
+Returns a structured, log-safe representation excluding `originalError`
+(preventing circular-reference crashes and accidental secret leakage).
+
+#### Returns
+
+[`SerializedStellarKitError`](../interfaces/SerializedStellarKitError.md)
+
+***
+
+### toSafeString()
+
+> **toSafeString**(): `string`
+
+Defined in: errors/mapper.ts:436
+
+Returns a single-line JSON string safe for structured log aggregators.
+
+#### Returns
+
+`string`
+
+***
 
 ### from()
 
 > `static` **from**(`error`): `StellarKitError`
 
-Defined in: [errors/mapper.ts:119](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L119)
+Defined in: errors/mapper.ts:413
 
 Convert any thrown value into a `StellarKitError`.
 
 Existing `StellarKitError` instances are returned unchanged. Other values
-are mapped through [mapStellarError](../functions/mapStellarError.md).
+are mapped through `mapStellarError`.
 
 #### Parameters
 
@@ -132,7 +211,7 @@ A `StellarKitError` instance.
 
 > `static` **fromMapped**(`mapped`): `StellarKitError`
 
-Defined in: [errors/mapper.ts:106](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/errors/mapper.ts#L106)
+Defined in: errors/mapper.ts:400
 
 Build a `StellarKitError` from an object that already has a mapped shape.
 

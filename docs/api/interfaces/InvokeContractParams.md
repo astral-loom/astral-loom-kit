@@ -6,24 +6,15 @@
 
 # Interface: InvokeContractParams
 
-Defined in: [soroban/helpers.ts:30](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L30)
+Defined in: soroban/helpers.ts:45
 
-Parameters for building a Soroban contract invocation transaction.
+## Extends
 
-## Example
+- [`CommonTxParams`](CommonTxParams.md)
 
-```ts
-import { jsToScVal, type InvokeContractParams } from 'astral-loom-kit';
+## Extended by
 
-const params: InvokeContractParams = {
-  contractId: 'CAZUSJDKMQDCPW2Z4ZTBEH5DP3Q5LVJXODP6OGXUVB2XDAEK4BPVAZGS',
-  method: 'increment',
-  args: [jsToScVal(1)],
-  source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-  sourceSequence: '100',
-  network: 'testnet',
-};
-```
+- [`PrepareContractTxParams`](PrepareContractTxParams.md)
 
 ## Properties
 
@@ -31,9 +22,7 @@ const params: InvokeContractParams = {
 
 > `optional` **args?**: `ScVal`[]
 
-Defined in: [soroban/helpers.ts:36](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L36)
-
-Optional ScVal arguments passed to the method.
+Defined in: soroban/helpers.ts:48
 
 ***
 
@@ -41,9 +30,7 @@ Optional ScVal arguments passed to the method.
 
 > **contractId**: `string`
 
-Defined in: [soroban/helpers.ts:32](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L32)
-
-Contract address (C...) to invoke.
+Defined in: soroban/helpers.ts:46
 
 ***
 
@@ -51,9 +38,25 @@ Contract address (C...) to invoke.
 
 > `optional` **fee?**: `string`
 
-Defined in: [soroban/helpers.ts:44](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L44)
+Defined in: transactions/helpers.ts:128
 
-Optional transaction fee in stroops. Defaults to the network base fee.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`fee`](CommonTxParams.md#fee)
+
+***
+
+### memo?
+
+> `optional` **memo?**: `Memo`\<`MemoType`\>
+
+Defined in: transactions/helpers.ts:132
+
+Optional Stellar transaction memo.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`memo`](CommonTxParams.md#memo)
 
 ***
 
@@ -61,19 +64,33 @@ Optional transaction fee in stroops. Defaults to the network base fee.
 
 > **method**: `string`
 
-Defined in: [soroban/helpers.ts:34](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L34)
-
-Contract method name to call.
+Defined in: soroban/helpers.ts:47
 
 ***
 
 ### network
 
-> **network**: [`NetworkName`](../type-aliases/NetworkName.md)
+> **network**: [`CustomNetworkName`](../type-aliases/CustomNetworkName.md)
 
-Defined in: [soroban/helpers.ts:42](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L42)
+Defined in: transactions/helpers.ts:127
 
-Target Stellar network name.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`network`](CommonTxParams.md#network)
+
+***
+
+### preconditions?
+
+> `optional` **preconditions?**: [`TransactionPreconditionsInput`](TransactionPreconditionsInput.md)
+
+Defined in: transactions/helpers.ts:134
+
+Optional CAP-21 transaction preconditions.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`preconditions`](CommonTxParams.md#preconditions)
 
 ***
 
@@ -81,9 +98,11 @@ Target Stellar network name.
 
 > **source**: `string`
 
-Defined in: [soroban/helpers.ts:38](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L38)
+Defined in: transactions/helpers.ts:125
 
-Source account public key (G...).
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`source`](CommonTxParams.md#source)
 
 ***
 
@@ -91,6 +110,22 @@ Source account public key (G...).
 
 > **sourceSequence**: `string`
 
-Defined in: [soroban/helpers.ts:40](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L40)
+Defined in: transactions/helpers.ts:126
 
-Current sequence number of the source account as a string.
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`sourceSequence`](CommonTxParams.md#sourcesequence)
+
+***
+
+### timeout?
+
+> `optional` **timeout?**: `number`
+
+Defined in: transactions/helpers.ts:130
+
+Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout.
+
+#### Inherited from
+
+[`CommonTxParams`](CommonTxParams.md).[`timeout`](CommonTxParams.md#timeout)

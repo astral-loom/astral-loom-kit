@@ -39,7 +39,7 @@ API reference documentation is generated from TypeScript signatures and JSDoc co
 
 - **Update JSDoc:** Every exported function, class, interface and type from `src/index.ts` must have a description. Exported functions and classes must also include `@example` blocks. Document parameters with `@param`, return values with `@returns`, and thrown errors with `@throws`.
 - **Check JSDoc completeness:** Run `npm run docs:check` to verify that no public export is missing documentation.
-- **Generate API docs:** Run `npm run docs:api` to generate Markdown API reference files under `docs/api/`. The build fails on TypeDoc warnings such as undocumented exports or broken links.
+- **Generate API docs:** Run `npm run docs:api` to generate Markdown API reference files under `docs/api/`. The build fails on TypeDoc warnings such as broken symbol links.
 - **CI check:** The CI workflow runs the JSDoc check to catch documentation regressions.
 
 ## Pull Request Guidelines

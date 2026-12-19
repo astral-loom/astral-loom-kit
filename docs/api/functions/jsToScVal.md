@@ -6,11 +6,13 @@
 
 # Function: jsToScVal()
 
-> **jsToScVal**(`val`): `ScVal`
+> **jsToScVal**(`val`, `type?`): `ScVal`
 
-Defined in: [soroban/helpers.ts:107](https://github.com/Blessed-Femi/astral-loom-kit/blob/f6966bec5f4425f0d2abd47d9ec3884ac73b54d7/src/soroban/helpers.ts#L107)
+Defined in: soroban/helpers.ts:100
 
-Helper to convert common JS types to ScVal.
+Converts a JavaScript value into a Soroban `xdr.ScVal`.
+Pass an optional `type` hint (`'address'`, `'symbol'`, `'u32'`, `'i128'`, etc.)
+to encode strongly-typed contract arguments.
 
 ## Parameters
 
@@ -18,19 +20,10 @@ Helper to convert common JS types to ScVal.
 
 `unknown`
 
-JavaScript value to encode as an ScVal.
+### type?
+
+[`ScValTypeHint`](../type-aliases/ScValTypeHint.md)
 
 ## Returns
 
 `ScVal`
-
-The encoded ScVal value.
-
-## Example
-
-```ts
-import { jsToScVal } from 'astral-loom-kit';
-
-const value = jsToScVal(42);
-console.log(value.type); // 'scvI32'
-```
