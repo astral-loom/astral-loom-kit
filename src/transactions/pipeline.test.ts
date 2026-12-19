@@ -4,6 +4,12 @@ import { createTransactionPipeline } from './pipeline';
 import { buildMemo } from './memo';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.random().publicKey(),
   destination = Keypair.random().publicKey(),
   issuer = Keypair.random().publicKey();
@@ -56,7 +62,7 @@ describe('TransactionPipeline', () => {
       contractId,
       method: 'hello',
     });
-    expect(pipeline.build().operations[0].type).toBe('invokeHostFunction');
+    expect(getTestItem(pipeline.build().operations, 0).type).toBe('invokeHostFunction');
     pipeline.manageData({ name: 'x', value: null });
     expect(() => pipeline.build()).toThrow(StellarKitError);
   });
