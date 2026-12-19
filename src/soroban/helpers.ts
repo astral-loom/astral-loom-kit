@@ -21,7 +21,6 @@ import {
 import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
-import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
 import type { WalletAdapter } from '../wallets';
 import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
 
