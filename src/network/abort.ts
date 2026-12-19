@@ -1,8 +1,8 @@
 import { StellarErrorCode, StellarKitError } from '../errors';
 
 export interface CancellationOptions {
-  signal?: AbortSignal;
-  timeoutMs?: number;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
 }
 
 export interface ManagedAbortContext {

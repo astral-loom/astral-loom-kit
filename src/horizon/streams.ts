@@ -86,13 +86,13 @@ export interface StreamLedgersOptions extends BaseStreamOptions {
 }
 
 interface ResilientStreamConfig<TRecord> {
-  cursor?: string;
-  signal?: AbortSignal;
-  maxReconnectAttempts?: number;
-  baseReconnectDelayMs?: number;
-  maxReconnectDelayMs?: number;
+  cursor?: string | undefined;
+  signal?: AbortSignal | undefined;
+  maxReconnectAttempts?: number | undefined;
+  baseReconnectDelayMs?: number | undefined;
+  maxReconnectDelayMs?: number | undefined;
   onRecord: (record: TRecord) => void;
-  onError?: (error: StellarKitError) => void;
+  onError?: ((error: StellarKitError) => void) | undefined;
   openStream: (cursor: string, callbacks: StreamCallbacks<TRecord>) => () => void;
   getPagingToken: (record: TRecord) => string | undefined;
 }

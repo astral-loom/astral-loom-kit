@@ -15,6 +15,11 @@ import {
   buildPassiveSellOffer,
 } from './dex';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(40)).publicKey();
 const dest = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(41)).publicKey();
 const issuer = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(42)).publicKey();
@@ -26,7 +31,7 @@ const common = { source, sourceSequence: '9', network: 'testnet' as const, timeo
 function firstOp(tx: ReturnType<typeof buildManageData>) {
   const e = xdr.TransactionEnvelope.fromXdr(tx.toXDR(), 'base64');
   if (e.type !== 'envelopeTypeTx') throw new Error('expected v1 envelope');
-  return e.v1.tx.operations[0].toXdr('hex');
+  return getTestItem(e.v1.tx.operations, 0).toXdr('hex');
 }
 
 describe('account-ops builders', () => {
