@@ -125,13 +125,13 @@ export class ContractEventIndexer {
   private readonly startLedger: number;
   private readonly checkpointStore: CheckpointStore;
   private readonly onBatch: (batch: ContractEventBatch) => Promise<void> | void;
-  private readonly onRetentionGap?: (gap: RetentionGapInfo) => void;
-  private readonly onError?: (error: StellarKitError) => void;
+  private readonly onRetentionGap: ((gap: RetentionGapInfo) => void) | undefined;
+  private readonly onError: ((error: StellarKitError) => void) | undefined;
   private readonly batchSize: number;
   private readonly pollIntervalMs: number;
   private running = false;
-  private loopPromise?: Promise<void>;
-  private wakeSleep?: () => void;
+  private loopPromise: Promise<void> | undefined;
+  private wakeSleep: (() => void) | undefined;
   private lastRetentionGap?: RetentionGapInfo;
 
   constructor(options: ContractEventIndexerOptions) {
@@ -312,13 +312,17 @@ export class ContractEventIndexer {
           break;
         }
 
-        let toLedger = events[0].ledger;
+        const firstEvent = events[0];
+        const lastEvent = events[events.length - 1];
+        if (!firstEvent || !lastEvent) {
+          break;
+        }
+        let toLedger = firstEvent.ledger;
         for (const event of events) {
           if (event.ledger > toLedger) {
             toLedger = event.ledger;
           }
         }
-        const lastEvent = events[events.length - 1];
         const batchCursor =
           response.cursor && response.cursor.trim() ? response.cursor : lastEvent.id;
         const fromLedger = cursor === undefined ? effectiveStartLedger : lastProcessedLedger + 1;
@@ -354,7 +358,7 @@ export class ContractEventIndexer {
         batches,
         checkpoint: latestCheckpoint,
         gapDetected,
-        latestLedger: knownLatestLedger,
+        ...(knownLatestLedger === undefined ? {} : { latestLedger: knownLatestLedger }),
       };
     } catch (error) {
       throw mapStellarError(error);
