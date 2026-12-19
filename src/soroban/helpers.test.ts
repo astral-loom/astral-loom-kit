@@ -35,10 +35,26 @@ describe('Soroban Helpers', () => {
 
       const v = jsToScVal(undefined, 'void');
       expect(v.type).toBe('scvVoid');
+      expect(scValToJs(v)).toBeNull();
+
+      const emptyBytes = jsToScVal(new Uint8Array(0), 'bytes');
+      expect(emptyBytes.type).toBe('scvBytes');
+      expect(Uint8Array.from(scValToJs<Uint8Array>(emptyBytes))).toEqual(new Uint8Array(0));
+
+      const nested = { amount: 500n, tags: ['a', 'b'], active: true };
+      expect(scValToJs(jsToScVal(nested))).toEqual(nested);
     });
 
     it('rejects invalid address input for address type hint', () => {
       expect(() => jsToScVal(123, 'address')).toThrow(StellarKitError);
+      expect(() => jsToScVal('G_INVALID_STRKEY', 'address')).toThrow(StellarKitError);
+    });
+
+    it('maps out-of-range integers and invalid ScVal inputs to StellarKitError', () => {
+      expect(() => jsToScVal(2147483648, 'i32')).toThrow(StellarKitError);
+      expect(() => jsToScVal(-1, 'u32')).toThrow(StellarKitError);
+      expect(() => jsToScVal(1n << 128n, 'u128')).toThrow(StellarKitError);
+      expect(() => scValToJs(null as unknown as xdr.ScVal)).toThrow(StellarKitError);
     });
 
     it('infers ScVal types without a hint and maps decode failures', () => {

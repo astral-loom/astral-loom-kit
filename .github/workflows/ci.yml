@@ -20,7 +20,8 @@ jobs:
     - run: npm run typecheck
     - run: npm run build
     - run: npm run test:coverage
-
+    - run: npm run check:bundle
+    - run: npm run test
   security-scan:
     name: Security Scan
     runs-on: ubuntu-latest

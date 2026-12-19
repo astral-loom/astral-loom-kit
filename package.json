@@ -30,10 +30,12 @@
   },
   "scripts": {
     "build": "tsup",
+    "check:bundle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-bundle-size.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "bench": "vitest bench --run",
     "lint": "eslint src/",
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
