@@ -45,7 +45,7 @@ export type ScValTypeHint =
 export interface InvokeContractParams extends CommonTxParams {
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
+  args?: xdr.ScVal[] | undefined;
 }
 
 /**
@@ -131,11 +131,11 @@ export function scValToJs<T = unknown>(val: xdr.ScVal): T {
 export interface SimulateContractParams {
   transaction: Transaction;
   network: CustomNetworkName;
-  rpcUrl?: string;
-  server?: rpc.Server;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  hooks?: StellarKitHooks;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
   /** Optional metadata forwarded to observability hooks. */
   contractId?: string;
   /** Optional metadata forwarded to observability hooks. */
