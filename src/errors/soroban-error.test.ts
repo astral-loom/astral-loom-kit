@@ -114,4 +114,100 @@ describe('parseSorobanContractError', () => {
       raw: 'Error(Budget, ExceededLimit)',
     });
   });
+
+  it('extracts error text from result, flat error, and message fields', () => {
+    expect(parseSorobanContractError({ result: { error: 'Error(Contract, #2)' } })).toEqual({
+      category: 'Contract',
+      code: 2,
+      raw: 'Error(Contract, #2)',
+    });
+    expect(
+      parseSorobanContractError({
+        simulation: { error: '' },
+        result: { error: 'Error(Contract, #3)' },
+      }),
+    ).toEqual({
+      category: 'Contract',
+      code: 3,
+      raw: 'Error(Contract, #3)',
+    });
+    expect(
+      parseSorobanContractError({ simulation: { error: 42 }, error: 'Error(Auth, InvalidAction)' }),
+    ).toEqual({
+      category: 'Auth',
+      name: 'InvalidAction',
+      raw: 'Error(Auth, InvalidAction)',
+    });
+    expect(
+      parseSorobanContractError({ result: { error: 42 }, error: 'Error(Storage, MissingValue)' }),
+    ).toEqual({
+      category: 'Storage',
+      name: 'MissingValue',
+      raw: 'Error(Storage, MissingValue)',
+    });
+    expect(parseSorobanContractError({ message: 'HostError: Error(Contract, #5)' })).toEqual({
+      category: 'Contract',
+      code: 5,
+      raw: 'Error(Contract, #5)',
+    });
+    expect(parseSorobanContractError({ message: '' })).toBeNull();
+    expect(parseSorobanContractError({ foo: 'bar' })).toBeNull();
+    expect(parseSorobanContractError(false)).toBeNull();
+  });
+
+  it('handles ContractSpec entries without switch/udtError/cases and non-string record mappings', () => {
+    const partialSpec: SorobanContractSpecLike = {
+      entries: [
+        {},
+        { switch: () => ({ name: 'otherEntry' }) },
+        { switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }) },
+        {
+          switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }),
+          udtErrorEnumV0: () => ({ cases: undefined }),
+        },
+        {
+          switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }),
+          udtErrorEnumV0: () => ({
+            cases: () => [{ value: () => 1, name: () => ({ toString: () => 'One' }) }],
+          }),
+        },
+      ],
+    };
+
+    expect(parseSorobanContractError('Error(Contract, #99)', partialSpec)).toEqual({
+      category: 'Contract',
+      code: 99,
+      raw: 'Error(Contract, #99)',
+    });
+    expect(parseSorobanContractError('Error(Contract, #1)', partialSpec)).toEqual({
+      category: 'Contract',
+      code: 1,
+      name: 'One',
+      raw: 'Error(Contract, #1)',
+    });
+    expect(parseSorobanContractError('Error(Contract, #4)', { entries: [] })).toEqual({
+      category: 'Contract',
+      code: 4,
+      raw: 'Error(Contract, #4)',
+    });
+    expect(
+      parseSorobanContractError('Error(Contract, #4)', { 4: 123 } as unknown as Record<
+        number,
+        string
+      >),
+    ).toEqual({
+      category: 'Contract',
+      code: 4,
+      raw: 'Error(Contract, #4)',
+    });
+  });
+
+  it('returns null when error inspection throws', () => {
+    const throwingPayload = {
+      get simulation() {
+        throw new Error('getter blew up');
+      },
+    };
+    expect(parseSorobanContractError(throwingPayload)).toBeNull();
+  });
 });

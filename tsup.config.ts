@@ -12,5 +12,5 @@ export default defineConfig({
   minify: true,
   sourcemap: true,
   clean: true,
-  external: ['react'],
+  external: ['react', 'react-dom', 'react/jsx-runtime'],
 });

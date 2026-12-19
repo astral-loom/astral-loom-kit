@@ -19,11 +19,12 @@
 
 ### 🏗️ Modules
 
-1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`).
+1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`). `WalletConnectAdapter` (mobile wallets) and `KeypairAdapter` (server-side signing) implement the same interface, and `WalletManager` with `WalletSessionStore` handles discovery, switching and auto-reconnect.
 2. **Soroban Smart Contracts (`src/soroban/`):** End-to-end Soroban RPC workflow — typed `jsToScVal` / `scValToJs`, `buildInvokeContractTx`, `simulateContractCall`, `readContract`, `prepareContractTx` (simulate + assemble footprint/fees), and `submitAndPollTx`.
 3. **Transactions (`src/transactions/`):** Safe builders for `buildPayment`, `buildCreateAccount`, `buildTrustline`, `buildBatchPayment`, `buildPathPayment`, and `buildAndSignTransaction` with configurable timeouts (180s default) and memos.
 4. **Networks (`src/network/`):** Presets for `mainnet`, `testnet`, and `futurenet` with custom URL overrides, `switchNetwork` (Horizon), `createSorobanServer` (Soroban RPC), and `fundTestnetAccount` (Friendbot).
 5. **Errors (`src/errors/`):** `StellarKitError` (a typed `Error` subclass) and `mapStellarError` mapping Horizon `result_codes`, Stellar SDK v17 `TransactionFailedError`, Soroban RPC restore/resource/host errors, and wallet rejections.
+6. **React (`src/react/`):** Optional `astral-loom-kit/react` subpath with `StellarProvider`, `useStellarContext`, and `useStellarNetwork` for shared network state, custom endpoint overrides, atomic Horizon/Soroban server switching, and wallet network mismatch detection. React is an optional peer dependency and is never imported by the core entry point.
 
 ### 🌍 Ecosystem Architecture
 
@@ -78,6 +79,12 @@ Install optional wallet peer dependencies for the wallets you use:
 npm install @stellar/freighter-api @albedo-link/intent
 ```
 
+React integration is published from the optional `astral-loom-kit/react` subpath. Install `react` (`>=18`) when using it:
+
+```bash
+npm install react
+```
+
 ### 2. Connect & Sign with Any Wallet
 
 ```typescript
@@ -110,6 +117,8 @@ const { signedXdr } = await buildAndSignTransaction({
 ```
 
 ### 3. Read, Prepare & Submit Soroban Contract Calls
+
+To share repeated reads, create a `new LoomRequestCache({ maxEntries: 100, ttlMs: 5000 })` and pass the same instance as `cache` to each `readContract` call. After a write, use `cache.invalidate('readContract:testnet:')` to clear that network or `cache.invalidate()` to clear all reads. For Horizon reads, use `cache.getOrLoad(key, load, ttlMs)` with a key that includes the network, endpoint and query. A zero TTL shares only pending requests.
 
 ```typescript
 import { readContract, prepareContractTx, submitAndPollTx, jsToScVal } from 'astral-loom-kit';
@@ -162,6 +171,63 @@ try {
 }
 ```
 
+### 5. React Network Switching & Wallet Mismatch Detection
+
+```tsx
+import { StellarProvider, useStellarNetwork } from 'astral-loom-kit/react';
+import type { FreighterAdapter } from 'astral-loom-kit';
+
+const networkOverrides = {
+  testnet: {
+    url: 'https://horizon-testnet.example.com',
+    rpcUrl: 'https://soroban-testnet.example.com',
+  },
+};
+
+function NetworkStatus() {
+  const {
+    network,
+    config,
+    setNetwork,
+    walletNetwork,
+    isNetworkMismatch,
+    availableNetworks,
+  } = useStellarNetwork();
+
+  return (
+    <div>
+      <select value={network} onChange={(event) => setNetwork(event.target.value as typeof network)}>
+        {availableNetworks.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <p>Horizon: {config.url}</p>
+      {isNetworkMismatch && (
+        <p>
+          Your wallet is on {walletNetwork}, but this app is configured for {config.networkPassphrase}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function App({ wallet }: { wallet: FreighterAdapter }) {
+  return (
+    <StellarProvider
+      defaultNetwork="testnet"
+      networkOverrides={networkOverrides}
+      activeWallet={wallet}
+    >
+      <NetworkStatus />
+    </StellarProvider>
+  );
+}
+```
+
+`useStellarNetwork()` exposes `{ network, config, setNetwork, walletNetwork, isNetworkMismatch, availableNetworks }` (plus mapped `walletNetworkError` and `refreshWalletNetwork`). Wallet network is re-checked whenever the active wallet or selected dApp network changes. Custom adapters can report their network through `getNetwork()` / `getWalletNetwork()`, or the provider accepts an explicit `walletNetwork` prop or `getWalletNetwork` resolver.
+
 ---
 
 ## 💡 Examples
@@ -201,6 +267,7 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
+- [Security model and pre-mainnet checklist](docs/SECURITY_MODEL.md)
 ## Testing utilities
 
 `astral-loom-kit/testing` ships in-memory test doubles for wallet adapters, Soroban RPC, and Horizon. The subpath is built separately from the main entry point so mocks never inflate production bundles.

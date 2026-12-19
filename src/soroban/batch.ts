@@ -17,11 +17,11 @@ export interface BatchReadCall {
 
 export interface ReadContractBatchOptions {
   network: NetworkName;
-  rpcUrl?: string;
-  server?: rpc.Server;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
   /** Maximum number of concurrent simulations. Defaults to 5. */
   concurrency?: number;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export type BatchReadResult<T = unknown> =
@@ -63,6 +63,13 @@ export async function readContractBatch<T = unknown>(
         continue;
       }
       const call = calls[index];
+      if (!call) {
+        results[index] = {
+          status: 'rejected',
+          error: new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Missing batch read call.'),
+        };
+        continue;
+      }
       try {
         const value = await readContract<T>({
           ...call,

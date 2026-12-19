@@ -33,6 +33,15 @@ We welcome contributions to `astral-loom-kit`! Please follow these guidelines to
 - **Error Handling:** Map and throw `StellarKitError` via `mapStellarError()` so consumers always receive real `Error` instances with typed codes.
 - **Testing:** Add unit and integration tests for both happy paths and error cases.
 
+## API Documentation
+
+API reference documentation is generated from TypeScript signatures and JSDoc comments.
+
+- **Update JSDoc:** Every exported function, class, interface and type from `src/index.ts` must have a description. Exported functions and classes must also include `@example` blocks. Document parameters with `@param`, return values with `@returns`, and thrown errors with `@throws`.
+- **Check JSDoc completeness:** Run `npm run docs:check` to verify that no public export is missing documentation.
+- **Generate API docs:** Run `npm run docs:api` to generate Markdown API reference files under `docs/api/`. The build fails on TypeDoc warnings such as broken symbol links.
+- **CI check:** The CI workflow runs the JSDoc check to catch documentation regressions.
+
 ## Pull Request Guidelines
 
 1. Create a feature or fix branch: `git checkout -b feat/my-feature` or `git checkout -b fix/my-bug`.

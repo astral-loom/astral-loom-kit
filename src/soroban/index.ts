@@ -2,4 +2,8 @@ export * from './helpers';
 export * from './smart-account';
 export * from './indexer';
 export * from './events';
+export * from './auth-builder';
+export * from './resources';
 export * from './batch';
+export * from './footprint-diff';
+export * from './auth-orchestrator';

@@ -45,7 +45,7 @@ export type ScValTypeHint =
 export interface InvokeContractParams extends CommonTxParams {
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
+  args?: xdr.ScVal[] | undefined;
 }
 
 /**
@@ -131,11 +131,11 @@ export function scValToJs<T = unknown>(val: xdr.ScVal): T {
 export interface SimulateContractParams {
   transaction: Transaction;
   network: CustomNetworkName;
-  rpcUrl?: string;
-  server?: rpc.Server;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  hooks?: StellarKitHooks;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
   /** Optional metadata forwarded to observability hooks. */
   contractId?: string;
   /** Optional metadata forwarded to observability hooks. */
@@ -146,8 +146,8 @@ export type SimulateContractResult<T = unknown> =
   | {
       status: 'success';
       minResourceFee: string;
-      retval?: xdr.ScVal;
-      decodedResult?: T;
+      retval?: xdr.ScVal | undefined;
+      decodedResult?: T | undefined;
       simulation: rpc.Api.SimulateTransactionSuccessResponse;
     }
   | {
@@ -221,7 +221,7 @@ export async function simulateContractCall<T = unknown>(
       status: 'success',
       minResourceFee: simResponse.minResourceFee,
       retval,
-      decodedResult: retval ? scValToJs<T>(retval) : undefined,
+      decodedResult: retval !== undefined ? scValToJs<T>(retval) : undefined,
       simulation: simResponse,
     };
   } catch (error) {
@@ -256,19 +256,19 @@ export async function simulateContractCall<T = unknown>(
 export interface ReadContractParams {
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
+  args?: xdr.ScVal[] | undefined;
   network: CustomNetworkName;
-  source?: string;
-  rpcUrl?: string;
-  server?: rpc.Server;
+  source?: string | undefined;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
   /** Optional request cache for deduplicating and caching read-only calls. */
   cache?: LoomRequestCache;
   /** Optional per-call TTL override in milliseconds when `cache` is provided. */
   cacheTtlMs?: number;
   /** Optional AbortSignal to cancel the read-only simulation. */
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  hooks?: StellarKitHooks;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
 }
 
 function deriveReadContractCacheKey(params: ReadContractParams): string {
@@ -385,8 +385,8 @@ export interface SubmitAndPollResult<T = unknown> {
   hash: string;
   status: 'SUCCESS';
   ledger: number;
-  returnValue?: xdr.ScVal;
-  decodedResult?: T;
+  returnValue?: xdr.ScVal | undefined;
+  decodedResult?: T | undefined;
   response: rpc.Api.GetSuccessfulTransactionResponse;
 }
 
@@ -456,7 +456,7 @@ export async function submitAndPollTx<T = unknown>(
           status: 'SUCCESS',
           ledger: statusResp.ledger,
           returnValue,
-          decodedResult: returnValue ? scValToJs<T>(returnValue) : undefined,
+          decodedResult: returnValue !== undefined ? scValToJs<T>(returnValue) : undefined,
           response: statusResp,
         };
       }
@@ -660,9 +660,9 @@ export async function prepareExtendFootprintTtlTx(
       transaction: unsignedTx,
       network: params.network,
       server,
-      signal: params.signal,
-      timeoutMs: params.timeoutMs,
-      hooks: params.hooks,
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
     });
 
     if (sim.status === 'restore') {
@@ -800,8 +800,8 @@ export async function prepareAndRestoreContractTx(
         server,
         pollIntervalMs: params.pollIntervalMs ?? 1000,
         maxAttempts: params.maxPollAttempts ?? 30,
-        signal: params.signal,
-        timeoutMs: params.timeoutMs,
+        ...(params.signal !== undefined ? { signal: params.signal } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
       });
 
       let refreshedSequence: string;

@@ -219,4 +219,83 @@ describe('LoomRequestCache', () => {
     cache.clear();
     expect(cache.size).toBe(0);
   });
+
+  it('validates constructor options', () => {
+    expect(() => new LoomRequestCache({ maxEntries: 0 })).toThrow(RangeError);
+    expect(() => new LoomRequestCache({ maxEntries: 1.5 })).toThrow(RangeError);
+    expect(() => new LoomRequestCache({ defaultTtlMs: -1 })).toThrow(RangeError);
+    expect(() => new LoomRequestCache({ defaultTtlMs: Number.NaN })).toThrow(RangeError);
+    expect(() => new LoomRequestCache({ defaultTtlMs: Number.POSITIVE_INFINITY })).toThrow(
+      RangeError,
+    );
+  });
+
+  it('deletes entries on non-positive TTL, updates existing keys, and prunes expired entries in bulk', () => {
+    let now = 1_000;
+    const cache = new LoomRequestCache({ maxEntries: 3, defaultTtlMs: 100, now: () => now });
+
+    cache.set('a', 1);
+    cache.set('b', 2);
+    cache.set('a', 3);
+    expect(cache.get('a')).toBe(3);
+    expect(cache.size).toBe(2);
+
+    cache.set('a', 4, 0);
+    expect(cache.get('a')).toBeUndefined();
+    cache.set('b', 5, Number.NaN);
+    expect(cache.get('b')).toBeUndefined();
+
+    cache.set('c', 6);
+    cache.set('d', 7);
+    expect(cache.size).toBe(2);
+
+    now += 200;
+    expect(cache.size).toBe(0);
+  });
+
+  it('tracks in-flight requests and turns synchronous fetcher throws into rejections', async () => {
+    const cache = new LoomRequestCache();
+    expect(cache.inFlightCount).toBe(0);
+
+    await expect(
+      cache.getOrFetch('sync', () => {
+        throw new Error('sync boom');
+      }),
+    ).rejects.toThrow('sync boom');
+    expect(cache.inFlightCount).toBe(0);
+    expect(cache.get('sync')).toBeUndefined();
+
+    const deferred = createDeferred<string>();
+    const pending = cache.getOrFetch('async', () => deferred.promise);
+    expect(cache.inFlightCount).toBe(1);
+    deferred.resolve('done');
+    await expect(pending).resolves.toBe('done');
+    expect(cache.inFlightCount).toBe(0);
+  });
+
+  it('does not populate cache from stale resolved requests and keeps unrelated in-flight work', async () => {
+    const cache = new LoomRequestCache();
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const p1 = cache.getOrFetch('key:stale', () => first.promise);
+    const pOther = cache.getOrFetch('other:key', () => second.promise);
+    expect(cache.inFlightCount).toBe(2);
+
+    cache.invalidate('key:');
+    expect(cache.inFlightCount).toBe(1);
+
+    first.resolve('stale-value');
+    await expect(p1).resolves.toBe('stale-value');
+    expect(cache.get('key:stale')).toBeUndefined();
+
+    const third = createDeferred<string>();
+    const p3 = cache.getOrFetch('key:stale', () => third.promise);
+    expect(cache.inFlightCount).toBe(2);
+
+    second.resolve('other-value');
+    await expect(pOther).resolves.toBe('other-value');
+    third.resolve('fresh');
+    await expect(p3).resolves.toBe('fresh');
+    expect(cache.get('key:stale')).toBe('fresh');
+  });
 });

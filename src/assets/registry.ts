@@ -1,15 +1,19 @@
 import { Asset, StrKey } from '@stellar/stellar-sdk';
 import { getNetwork, type CustomNetworkName } from '../network';
 import { mapStellarError } from '../errors';
-import { systemClock, type Clock } from '../utils/clock';
+import {
+  DEFAULT_MAX_NESTING_DEPTH,
+  guardJsonNestingDepth,
+  stripUnsafeKeys,
+} from '../security/sanitize';
 
 export interface RegisteredAsset {
   readonly code?: string;
   readonly issuer?: string;
   readonly contractId: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly icon?: string;
+  readonly name?: string | undefined;
+  readonly domain?: string | undefined;
+  readonly icon?: string | undefined;
   readonly decimals: number;
 }
 
@@ -74,7 +78,6 @@ export class AssetRegistry {
   constructor(
     network: CustomNetworkName = 'mainnet',
     private readonly ttlMs = 300_000,
-    private readonly clock: Clock = systemClock,
   ) {
     this.passphrase = getNetwork(network).networkPassphrase;
     this.replace([]);
@@ -102,10 +105,18 @@ export class AssetRegistry {
       let data: unknown = source;
       if (url) {
         const cached = this.cache.get(url);
-        if (cached && cached.expires > this.clock.now()) return this.replace(cached.list);
+        if (cached && cached.expires > Date.now()) return this.replace(cached.list);
         const response = await fetch(url, { redirect: 'error' });
         if (!response.ok) throw new Error('Asset list HTTP ' + response.status);
-        data = await response.json();
+        if (typeof response.text === 'function') {
+          const rawText = await response.text();
+          guardJsonNestingDepth(rawText, DEFAULT_MAX_NESTING_DEPTH);
+          data = stripUnsafeKeys(JSON.parse(rawText), { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
+        } else {
+          data = stripUnsafeKeys(await response.json(), { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
+        }
+      } else {
+        data = stripUnsafeKeys(source, { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
       }
       const entries = Array.isArray(data) ? data : (data as { assets?: unknown })?.assets;
       if (!Array.isArray(entries)) throw new Error('Missing assets array');
@@ -119,7 +130,7 @@ export class AssetRegistry {
           continue;
         }
       }
-      if (url) this.cache.set(url, { expires: this.clock.now() + this.ttlMs, list });
+      if (url) this.cache.set(url, { expires: Date.now() + this.ttlMs, list });
       this.replace(list);
     } catch (error) {
       throw mapStellarError(error);

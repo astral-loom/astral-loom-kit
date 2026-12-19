@@ -9,9 +9,9 @@ export interface EndpointHealth {
   totalRequests: number;
   totalFailures: number;
   cooldownUntil: number | null;
-  lastError?: string;
-  lastSuccessAt?: number;
-  lastFailureAt?: number;
+  lastError?: string | undefined;
+  lastSuccessAt?: number | undefined;
+  lastFailureAt?: number | undefined;
 }
 
 export interface FailoverClientOptions<TClient> {
@@ -40,9 +40,9 @@ interface EndpointState<TClient> {
   totalRequests: number;
   totalFailures: number;
   cooldownUntil: number | null;
-  lastError?: string;
-  lastSuccessAt?: number;
-  lastFailureAt?: number;
+  lastError?: string | undefined;
+  lastSuccessAt?: number | undefined;
+  lastFailureAt?: number | undefined;
 }
 
 function validateEndpointUrl(endpoint: string, allowHttp: boolean): void {

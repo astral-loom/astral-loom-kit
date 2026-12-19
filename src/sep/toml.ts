@@ -20,7 +20,7 @@ export interface FetchStellarTomlOptions {
   /** Optional clock for deterministic cache expiry. Defaults to the system clock. */
   clock?: Clock;
   /** Optional AbortSignal to cancel the network request. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface StellarTomlCurrency {
@@ -411,7 +411,9 @@ export function parseStellarToml(raw: string): StellarToml {
   const lines = raw.split(/\r?\n/);
 
   for (let i = 0; i < lines.length; i++) {
-    const cleaned = stripInlineComment(lines[i]).trim();
+    const line = lines[i];
+    if (line === undefined) continue;
+    const cleaned = stripInlineComment(line).trim();
     if (!cleaned) continue;
 
     // Array of tables: [[CURRENCIES]]
@@ -487,7 +489,7 @@ export function parseStellarToml(raw: string): StellarToml {
       let depth = countUnquotedBrackets(valueStr);
       while (depth > 0 && i + 1 < lines.length) {
         i++;
-        const nextLine = stripInlineComment(lines[i]);
+        const nextLine = stripInlineComment(lines[i] ?? '');
         valueStr += '\n' + nextLine;
         depth += countUnquotedBrackets(nextLine);
       }
@@ -508,12 +510,13 @@ export function parseStellarToml(raw: string): StellarToml {
     ) {
       const delimiter = valueStr.slice(0, 3);
       // Re-read raw line from after '=' so comments inside multiline strings are preserved
-      const rawEqIdx = lines[i].indexOf('=');
-      let mlValue = lines[i].slice(rawEqIdx + 1).trimStart();
+      const rawLine = lines[i] ?? '';
+      const rawEqIdx = rawLine.indexOf('=');
+      let mlValue = rawLine.slice(rawEqIdx + 1).trimStart();
       let closed = mlValue.length >= 6 && mlValue.endsWith(delimiter);
       while (!closed && i + 1 < lines.length) {
         i++;
-        mlValue += '\n' + lines[i];
+        mlValue += '\n' + (lines[i] ?? '');
         const endIdx = mlValue.indexOf(delimiter, 3);
         if (endIdx !== -1) {
           mlValue = mlValue.slice(0, endIdx + 3);
@@ -621,7 +624,7 @@ export async function fetchStellarToml(
 
   let response: Response;
   try {
-    response = await fetchFn(url, { signal });
+    response = await fetchFn(url, { signal: signal ?? null });
   } catch (error) {
     throw mapStellarError(error);
   }

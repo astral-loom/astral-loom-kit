@@ -395,6 +395,7 @@ describe('MockHorizonServer', () => {
       });
       const page = await server.operations().call();
       const record = page.records[0];
+      if (!record) throw new Error('Expected an operation record.');
 
       expect(await page.next()).toEqual({
         records: [],

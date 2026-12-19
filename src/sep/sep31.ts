@@ -79,7 +79,7 @@ function assertFields(
  */
 export class Sep31Client {
   private readonly endpoint: AnchorEndpoint;
-  private readonly fetchImpl?: typeof fetch;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(config: AnchorClientInit) {
     this.endpoint = new AnchorEndpoint(config, ['DIRECT_PAYMENT_SERVER'], 'SEP-31 client');

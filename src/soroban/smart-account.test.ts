@@ -184,14 +184,14 @@ describe('Soroban smart-account helpers', () => {
 
       expect(mockServer.simulateTransaction).toHaveBeenCalledTimes(1);
       expect(tx.operations).toHaveLength(1);
-      const op = tx.operations[0];
+      const op = tx.operations[0]!;
       expect(op.type).toBe('invokeHostFunction');
       if (op.type !== 'invokeHostFunction') {
         throw new Error('Expected invokeHostFunction operation');
       }
       const opAuth = op.auth ?? [];
       expect(opAuth).toHaveLength(1);
-      const authEntry = opAuth[0];
+      const authEntry = opAuth[0]!;
       expect(authEntry.credentials.type).toBe('sorobanCredentialsAddress');
       if (authEntry.credentials.type !== 'sorobanCredentialsAddress') {
         throw new Error('Expected address credentials');
@@ -205,12 +205,12 @@ describe('Soroban smart-account helpers', () => {
 
       // Verify the assembled transaction survives an XDR round-trip with the custom auth intact.
       const parsed = TransactionBuilder.fromXDR(tx.toXDR(), 'Test SDF Network ; September 2015');
-      const parsedOp = parsed.operations[0];
+      const parsedOp = parsed.operations[0]!;
       expect(parsedOp.type).toBe('invokeHostFunction');
       if (parsedOp.type === 'invokeHostFunction') {
         const parsedAuth = parsedOp.auth ?? [];
         expect(parsedAuth).toHaveLength(1);
-        expect(parsedAuth[0].credentials.type).toBe('sorobanCredentialsAddress');
+        expect(parsedAuth[0]!.credentials.type).toBe('sorobanCredentialsAddress');
       }
     });
 

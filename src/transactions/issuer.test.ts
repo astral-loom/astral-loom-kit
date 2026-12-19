@@ -8,6 +8,11 @@ import {
   type TrustLineFlagSelection,
 } from './issuer';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(30)).publicKey();
 const trustor = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(31)).publicKey();
 const asset = new Asset('USD', source);
@@ -16,7 +21,7 @@ const common = { source, sourceSequence: '7', network: 'testnet' as const, timeo
 function firstOp(tx: ReturnType<typeof buildClawback>) {
   const e = xdr.TransactionEnvelope.fromXdr(tx.toXDR(), 'base64');
   if (e.type !== 'envelopeTypeTx') throw new Error('expected v1 envelope');
-  return e.v1.tx.operations[0].toXdr('hex');
+  return getTestItem(e.v1.tx.operations, 0).toXdr('hex');
 }
 
 describe('issuer builders', () => {
@@ -75,7 +80,14 @@ describe('issuer builders', () => {
   });
 
   it('uses the standard timeout when none is supplied', () => {
-    const tx = buildClawback({ ...common, timeout: undefined, asset, from: trustor, amount: '1' });
+    const tx = buildClawback({
+      source,
+      sourceSequence: '7',
+      network: 'testnet',
+      asset,
+      from: trustor,
+      amount: '1',
+    });
     expect(tx.timeBounds?.maxTime).not.toBe('0');
   });
 

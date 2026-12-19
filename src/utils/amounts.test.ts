@@ -110,4 +110,26 @@ describe('BigInt-safe stroop and token unit utilities', () => {
     expect(isValidStellarAmount('1e5')).toBe(false);
     expect(isValidStellarAmount(Number.NaN)).toBe(false);
   });
+
+  it('supports numeric and integer-string unit inputs and rejects invalid unit values', () => {
+    expect(formatTokenAmount(123, 2)).toBe('1.23');
+    expect(formatTokenAmount(' 1234 ', 2)).toBe('12.34');
+    expect(formatTokenAmount(' 42 ', 0)).toBe('42');
+    expect(formatTokenAmount(-5, 0)).toBe('-5');
+    expect(stroopsToXlm(100)).toBe('0.00001');
+    expect(stroopsToXlm(' 100 ')).toBe('0.00001');
+
+    expect(() => formatTokenAmount(Number.NaN, 2)).toThrow(StellarKitError);
+    expect(() => formatTokenAmount(1.5, 2)).toThrow(StellarKitError);
+    expect(() => formatTokenAmount('abc', 2)).toThrow(StellarKitError);
+    expect(() => formatTokenAmount({} as unknown as bigint, 2)).toThrow(StellarKitError);
+    expect(() => formatTokenAmount(true as unknown as bigint, 2)).toThrow(StellarKitError);
+    expect(() => parseTokenAmount(true as unknown as string, 7)).toThrow(StellarKitError);
+  });
+
+  it('rejects invalid maxFractionDigits values', () => {
+    expect(() => formatTokenAmount(1n, 7, { maxFractionDigits: -1 })).toThrow(StellarKitError);
+    expect(() => formatTokenAmount(1n, 7, { maxFractionDigits: 1.5 })).toThrow(StellarKitError);
+    expect(formatTokenAmount(1n, 7, { maxFractionDigits: 1 })).toBe('0');
+  });
 });

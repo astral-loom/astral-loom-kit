@@ -68,10 +68,9 @@ describe('stellar.toml discovery', () => {
     const fetchMock = mockFetch(textResponse(TOML_TEXT));
     const toml = await fetchStellarToml('anchor.example', { fetchFn: asFetch(fetchMock) });
     expect(toml.DIRECT_PAYMENT_SERVER).toBe('https://anchor.example/sep31');
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://anchor.example/.well-known/stellar.toml',
-      expect.objectContaining({ signal: undefined }),
-    );
+    expect(fetchMock).toHaveBeenCalledWith('https://anchor.example/.well-known/stellar.toml', {
+      signal: null,
+    });
 
     await expect(
       fetchStellarToml('http://anchor.example', { fetchFn: asFetch(fetchMock) }),
@@ -93,13 +92,13 @@ describe('Sep31Client', () => {
     );
     const client = new Sep31Client({ domain: 'anchor.example', fetch: asFetch(fetchMock) });
     const info = await client.getInfo();
-    expect(info.receive.USDC.enabled).toBe(true);
+    expect(info.receive.USDC?.enabled).toBe(true);
     await client.getInfo();
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(String(fetchMock.mock.calls[0][0])).toBe(
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
       'https://anchor.example/.well-known/stellar.toml',
     );
-    expect(String(fetchMock.mock.calls[1][0])).toBe('https://anchor.example/sep31/info');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://anchor.example/sep31/info');
   });
 
   it('supports fromDomain and discovers over HTTPS', async () => {
@@ -108,7 +107,7 @@ describe('Sep31Client', () => {
       fetch: asFetch(fetchMock),
     });
     expect(client).toBeInstanceOf(Sep31Client);
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/.well-known/stellar.toml');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/.well-known/stellar.toml');
   });
 
   it('rejects non-HTTPS base URLs, HTTP discovered URLs, and missing TOML fields', async () => {
@@ -155,12 +154,12 @@ describe('Sep31Client', () => {
     );
     expect(created.id).toBe('tx-1');
 
-    const infoCall = fetchMock.mock.calls[0][1] as RequestInit;
+    const infoCall = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(auth(infoCall)).toBeUndefined();
-    const createCall = fetchMock.mock.calls[1][1] as RequestInit;
+    const createCall = fetchMock.mock.calls[1]?.[1] as RequestInit;
     expect(auth(createCall)).toBe(`Bearer ${JWT}`);
     expect(createCall.method).toBe('POST');
-    expect(String(fetchMock.mock.calls[1][0])).toBe('https://anchor.example/transactions');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://anchor.example/transactions');
     expect(JSON.parse(createCall.body as string)).toEqual({
       amount: '42.5',
       asset_code: 'USDC',
@@ -171,9 +170,9 @@ describe('Sep31Client', () => {
     });
 
     await client.getTransaction('tx/1', JWT);
-    const getCall = fetchMock.mock.calls[2][1] as RequestInit;
+    const getCall = fetchMock.mock.calls[2]?.[1] as RequestInit;
     expect(auth(getCall)).toBe(`Bearer ${JWT}`);
-    expect(String(fetchMock.mock.calls[2][0])).toBe('https://anchor.example/transactions/tx%2F1');
+    expect(String(fetchMock.mock.calls[2]?.[0])).toBe('https://anchor.example/transactions/tx%2F1');
 
     const updated = await client.updateTransaction(
       'tx-1',
@@ -181,7 +180,7 @@ describe('Sep31Client', () => {
       JWT,
     );
     expect(updated.status).toBe('pending_receiver');
-    const patchCall = fetchMock.mock.calls[3][1] as RequestInit;
+    const patchCall = fetchMock.mock.calls[3]?.[1] as RequestInit;
     expect(patchCall.method).toBe('PATCH');
     expect(auth(patchCall)).toBe(`Bearer ${JWT}`);
     expect(JSON.parse(patchCall.body as string)).toEqual({
@@ -277,7 +276,7 @@ describe('Sep24Client', () => {
     const client = new Sep24Client({ baseUrl: ANCHOR, fetch: asFetch(fetchMock) });
 
     const info = await client.getInfo();
-    expect(info.assets.USDC.enabled).toBe(true);
+    expect(info.assets.USDC?.enabled).toBe(true);
 
     await client.startDeposit(
       {
@@ -290,8 +289,8 @@ describe('Sep24Client', () => {
       },
       JWT,
     );
-    const depositCall = fetchMock.mock.calls[1][1] as RequestInit;
-    expect(String(fetchMock.mock.calls[1][0])).toBe(
+    const depositCall = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
       'https://anchor.example/transactions/deposit/interactive',
     );
     expect(auth(depositCall)).toBe(`Bearer ${JWT}`);
@@ -307,8 +306,8 @@ describe('Sep24Client', () => {
     expect(depositBody.get('email_address')).toBe('user@example.com');
 
     await client.startWithdraw({ assetCode: 'USDC', amount: '10', memo: 'withdraw' }, JWT);
-    const withdrawCall = fetchMock.mock.calls[2][1] as RequestInit;
-    expect(String(fetchMock.mock.calls[2][0])).toBe(
+    const withdrawCall = fetchMock.mock.calls[2]?.[1] as RequestInit;
+    expect(String(fetchMock.mock.calls[2]?.[0])).toBe(
       'https://anchor.example/transactions/withdraw/interactive',
     );
     expect(auth(withdrawCall)).toBe(`Bearer ${JWT}`);
@@ -324,11 +323,11 @@ describe('Sep24Client', () => {
     );
     const modern = new Sep24Client({ domain: 'anchor.example', fetch: asFetch(fetchMock) });
     await modern.getInfo();
-    expect(String(fetchMock.mock.calls[1][0])).toBe('https://anchor.example/sep24/info');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://anchor.example/sep24/info');
 
     const legacy = new Sep24Client({ domain: 'legacy.example', fetch: asFetch(fetchMock) });
     await legacy.getInfo();
-    expect(String(fetchMock.mock.calls[3][0])).toBe('https://legacy.example/info');
+    expect(String(fetchMock.mock.calls[3]?.[0])).toBe('https://legacy.example/info');
 
     const insecure = mockFetch(textResponse('TRANSFER_SERVER_SEP0024 = "http://insecure.example"'));
     await expect(
@@ -347,8 +346,8 @@ describe('Sep24Client', () => {
       id: 'tx-1',
       status: 'pending_anchor',
     });
-    const call = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(String(fetchMock.mock.calls[0][0])).toBe('https://anchor.example/transaction?id=tx-1');
+    const call = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://anchor.example/transaction?id=tx-1');
     expect(auth(call)).toBe(`Bearer ${JWT}`);
 
     await expect(client.getTransaction('tx-1', JWT)).rejects.toMatchObject({
@@ -501,10 +500,10 @@ describe('Sep6Client', () => {
     const fetchMock = mockFetch(textResponse(TOML_TEXT), jsonResponse({ deposit: {} }));
     const client = new Sep6Client({ domain: 'anchor.example', fetch: asFetch(fetchMock) });
     await client.getInfo();
-    expect(String(fetchMock.mock.calls[0][0])).toBe(
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
       'https://anchor.example/.well-known/stellar.toml',
     );
-    expect(String(fetchMock.mock.calls[1][0])).toBe('https://anchor.example/sep6/info');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://anchor.example/sep6/info');
 
     const fromDomainFetch = mockFetch(textResponse(TOML_TEXT));
     const discovered = await Sep6Client.fromDomain('anchor.example', {
@@ -533,20 +532,20 @@ describe('Sep6Client', () => {
     const client = new Sep6Client({ baseUrl: ANCHOR, fetch: asFetch(fetchMock) });
 
     await client.getInfo(JWT);
-    expect(auth(fetchMock.mock.calls[0][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[0]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const fee = await client.getFee(
       { operation: 'deposit', assetCode: 'USDC', amount: '100', type: 'bank' },
       JWT,
     );
     expect(fee.fee).toBe('1.25');
-    const feeUrl = new URL(String(fetchMock.mock.calls[1][0]));
+    const feeUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
     expect(feeUrl.pathname).toBe('/fee');
     expect(feeUrl.searchParams.get('operation')).toBe('deposit');
     expect(feeUrl.searchParams.get('asset_code')).toBe('USDC');
     expect(feeUrl.searchParams.get('amount')).toBe('100');
     expect(feeUrl.searchParams.get('type')).toBe('bank');
-    expect(auth(fetchMock.mock.calls[1][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[1]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const deposit = await client.deposit(
       {
@@ -562,7 +561,7 @@ describe('Sep6Client', () => {
       undefined,
     );
     expect(deposit.how).toBe('bank_transfer');
-    const depositUrl = new URL(String(fetchMock.mock.calls[2][0]));
+    const depositUrl = new URL(String(fetchMock.mock.calls[2]?.[0]));
     expect(depositUrl.pathname).toBe('/deposit');
     expect(depositUrl.searchParams.get('asset_code')).toBe('USDC');
     expect(depositUrl.searchParams.get('account')).toBe('GACCOUNT');
@@ -571,7 +570,7 @@ describe('Sep6Client', () => {
     expect(depositUrl.searchParams.get('funding_method')).toBe('bank_transfer');
     expect(depositUrl.searchParams.get('claimable_balance_supported')).toBe('true');
     expect(depositUrl.searchParams.get('country_code')).toBe('NG');
-    expect(auth(fetchMock.mock.calls[2][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[2]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const withdrawal = await client.withdraw(
       {
@@ -589,7 +588,7 @@ describe('Sep6Client', () => {
       JWT,
     );
     expect(withdrawal.id).toBe('wd-1');
-    const withdrawUrl = new URL(String(fetchMock.mock.calls[3][0]));
+    const withdrawUrl = new URL(String(fetchMock.mock.calls[3]?.[0]));
     expect(withdrawUrl.pathname).toBe('/withdraw');
     expect(withdrawUrl.searchParams.get('funding_method')).toBe('bank_transfer');
     expect(withdrawUrl.searchParams.get('dest')).toBe('1234');
@@ -597,14 +596,14 @@ describe('Sep6Client', () => {
     expect(withdrawUrl.searchParams.get('refund_memo')).toBe('refund memo');
     expect(withdrawUrl.searchParams.get('refund_memo_type')).toBe('text');
     expect(withdrawUrl.searchParams.get('country_code')).toBe('NG');
-    expect(auth(fetchMock.mock.calls[3][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[3]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const transaction = await client.getTransaction('tx-1', JWT);
     expect(transaction.status).toBe('pending_anchor');
-    const txUrl = new URL(String(fetchMock.mock.calls[4][0]));
+    const txUrl = new URL(String(fetchMock.mock.calls[4]?.[0]));
     expect(txUrl.pathname).toBe('/transaction');
     expect(txUrl.searchParams.get('id')).toBe('tx-1');
-    expect(auth(fetchMock.mock.calls[4][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[4]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const transactions = await client.getTransactions(
       {
@@ -619,7 +618,7 @@ describe('Sep6Client', () => {
       JWT,
     );
     expect(transactions).toHaveLength(2);
-    const listUrl = new URL(String(fetchMock.mock.calls[5][0]));
+    const listUrl = new URL(String(fetchMock.mock.calls[5]?.[0]));
     expect(listUrl.pathname).toBe('/transactions');
     expect(listUrl.searchParams.get('asset_code')).toBe('USDC');
     expect(listUrl.searchParams.get('account')).toBe('GACCOUNT');
@@ -628,7 +627,7 @@ describe('Sep6Client', () => {
     expect(listUrl.searchParams.get('no_older_than')).toBe('2026-01-01T00:00:00Z');
     expect(listUrl.searchParams.get('paging_id')).toBe('page-2');
     expect(listUrl.searchParams.get('lang')).toBe('en');
-    expect(auth(fetchMock.mock.calls[5][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[5]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
   });
 
   it('maps non_interactive_customer_info_needed and customer_info_status with typed metadata', async () => {
@@ -745,7 +744,7 @@ describe('Sep6Client', () => {
     expect(result.status).toBe('completed');
     expect(statuses).toEqual(['pending_anchor', 'pending_user_transfer_start', 'completed']);
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(auth(fetchMock.mock.calls[0][1] as RequestInit)).toBe(`Bearer ${JWT}`);
+    expect(auth(fetchMock.mock.calls[0]?.[1] as RequestInit)).toBe(`Bearer ${JWT}`);
 
     const controller = new AbortController();
     const addSpy = vi.spyOn(controller.signal, 'addEventListener');

@@ -179,7 +179,7 @@ function normalizeExpectedOrigin(expectedOrigin: string): string {
  */
 export class Sep24Client {
   private readonly endpoint: AnchorEndpoint;
-  private readonly fetchImpl?: typeof fetch;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(config: AnchorClientInit) {
     this.endpoint = new AnchorEndpoint(

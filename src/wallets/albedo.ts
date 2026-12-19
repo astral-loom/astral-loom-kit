@@ -1,7 +1,8 @@
 import { Transaction } from '@stellar/stellar-sdk';
 import type { AlbedoIntent } from '@albedo-link/intent';
 import { CustomNetworkName, getNetwork } from '../network';
-import { mapStellarError } from '../errors';
+import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
+import { verifySep53Message } from './sep53';
 import { WalletAdapter } from './adapters';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
@@ -54,6 +55,45 @@ export class AlbedoAdapter implements WalletAdapter {
           network: albedoNetwork,
         });
         return response.signed_envelope_xdr;
+      });
+    } catch (error) {
+      throw mapStellarError(error);
+    }
+  }
+
+  /**
+   * The base64 SEP-53 signature of `message`. Albedo's `sign_message` documents its signed payload
+   * as derived from the public key and the message, which need not be the SEP-53 hash, so the
+   * signature is verified before it is returned and refused with `INVALID_INPUT` if it is not a
+   * SEP-53 signature: a caller never receives a signature `verifySep53Message` would reject.
+   */
+  async signMessage(message: string, options: { address?: string } = {}): Promise<string> {
+    try {
+      return await this.signingGuard.run(async () => {
+        const albedo = await this.getAlbedo();
+        const response = await albedo.signMessage(
+          options.address ? { message, pubkey: options.address } : { message },
+        );
+        if (options.address && response.pubkey !== options.address) {
+          throw new StellarKitError(
+            StellarErrorCode.BAD_AUTH,
+            `Albedo signed with ${response.pubkey}, not the requested ${options.address}.`,
+          );
+        }
+        const signature = Buffer.from(response.message_signature, 'hex').toString('base64');
+        let isSep53: boolean;
+        try {
+          isSep53 = verifySep53Message({ publicKey: response.pubkey, message, signature });
+        } catch {
+          isSep53 = false;
+        }
+        if (!isSep53) {
+          throw new StellarKitError(
+            StellarErrorCode.INVALID_INPUT,
+            'Albedo returned a signature that is not a SEP-53 signature of this message.',
+          );
+        }
+        return signature;
       });
     } catch (error) {
       throw mapStellarError(error);
