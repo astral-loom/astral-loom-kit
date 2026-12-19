@@ -24,6 +24,7 @@
 3. **Transactions (`src/transactions/`):** Safe builders for `buildPayment`, `buildCreateAccount`, `buildTrustline`, `buildBatchPayment`, `buildPathPayment`, and `buildAndSignTransaction` with configurable timeouts (180s default) and memos.
 4. **Networks (`src/network/`):** Presets for `mainnet`, `testnet`, and `futurenet` with custom URL overrides, `switchNetwork` (Horizon), `createSorobanServer` (Soroban RPC), and `fundTestnetAccount` (Friendbot).
 5. **Errors (`src/errors/`):** `StellarKitError` (a typed `Error` subclass) and `mapStellarError` mapping Horizon `result_codes`, Stellar SDK v17 `TransactionFailedError`, Soroban RPC restore/resource/host errors, and wallet rejections.
+6. **React (`src/react/`):** Optional `astral-loom-kit/react` subpath with `StellarProvider`, `useStellarContext`, and `useStellarNetwork` for shared network state, custom endpoint overrides, atomic Horizon/Soroban server switching, and wallet network mismatch detection. React is an optional peer dependency and is never imported by the core entry point.
 
 ### 🌍 Ecosystem Architecture
 
@@ -76,6 +77,12 @@ Install optional wallet peer dependencies for the wallets you use:
 
 ```bash
 npm install @stellar/freighter-api @albedo-link/intent
+```
+
+React integration is published from the optional `astral-loom-kit/react` subpath. Install `react` (`>=18`) when using it:
+
+```bash
+npm install react
 ```
 
 ### 2. Connect & Sign with Any Wallet
@@ -166,6 +173,63 @@ try {
   }
 }
 ```
+
+### 5. React Network Switching & Wallet Mismatch Detection
+
+```tsx
+import { StellarProvider, useStellarNetwork } from 'astral-loom-kit/react';
+import type { FreighterAdapter } from 'astral-loom-kit';
+
+const networkOverrides = {
+  testnet: {
+    url: 'https://horizon-testnet.example.com',
+    rpcUrl: 'https://soroban-testnet.example.com',
+  },
+};
+
+function NetworkStatus() {
+  const {
+    network,
+    config,
+    setNetwork,
+    walletNetwork,
+    isNetworkMismatch,
+    availableNetworks,
+  } = useStellarNetwork();
+
+  return (
+    <div>
+      <select value={network} onChange={(event) => setNetwork(event.target.value as typeof network)}>
+        {availableNetworks.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <p>Horizon: {config.url}</p>
+      {isNetworkMismatch && (
+        <p>
+          Your wallet is on {walletNetwork}, but this app is configured for {config.networkPassphrase}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function App({ wallet }: { wallet: FreighterAdapter }) {
+  return (
+    <StellarProvider
+      defaultNetwork="testnet"
+      networkOverrides={networkOverrides}
+      activeWallet={wallet}
+    >
+      <NetworkStatus />
+    </StellarProvider>
+  );
+}
+```
+
+`useStellarNetwork()` exposes `{ network, config, setNetwork, walletNetwork, isNetworkMismatch, availableNetworks }` (plus mapped `walletNetworkError` and `refreshWalletNetwork`). Wallet network is re-checked whenever the active wallet or selected dApp network changes. Custom adapters can report their network through `getNetwork()` / `getWalletNetwork()`, or the provider accepts an explicit `walletNetwork` prop or `getWalletNetwork` resolver.
 
 ---
 
