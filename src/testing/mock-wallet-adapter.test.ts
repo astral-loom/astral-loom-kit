@@ -34,6 +34,12 @@ function buildTransaction(passphrase: string = Networks.TESTNET): Transaction {
  * MockWalletAdapter) must satisfy this suite before it can be used reliably in
  * downstream tests.
  */
+function getFirstSignature(transaction: Transaction) {
+  const signature = transaction.signatures[0];
+  if (!signature) throw new Error('Expected the transaction to contain a signature.');
+  return signature.signature;
+}
+
 async function expectWalletAdapterConformance(adapter: WalletAdapter): Promise<void> {
   await expect(adapter.isConnected()).resolves.toBe(true);
   const publicKey = await adapter.getPublicKey();
@@ -48,7 +54,7 @@ async function expectWalletAdapterConformance(adapter: WalletAdapter): Promise<v
   expect(
     Keypair.fromPublicKey(publicKey as string).verify(
       signed.hash(),
-      signed.signatures[0]?.signature,
+      getFirstSignature(signed),
     ),
   ).toBe(true);
 
