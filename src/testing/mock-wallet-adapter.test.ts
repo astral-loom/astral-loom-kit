@@ -34,7 +34,9 @@ function buildTransaction(passphrase: string = Networks.TESTNET): Transaction {
  * MockWalletAdapter) must satisfy this suite before it can be used reliably in
  * downstream tests.
  */
-function getFirstSignature(transaction: Transaction) {
+function getFirstSignature(transaction: {
+  signatures: readonly { signature: Parameters<Keypair['verify']>[1] }[];
+}) {
   const signature = transaction.signatures[0];
   if (!signature) throw new Error('Expected the transaction to contain a signature.');
   return signature.signature;
@@ -96,7 +98,7 @@ describe('MockWalletAdapter', () => {
 
       const signed = TransactionBuilder.fromXDR(result.signedXdr, Networks.TESTNET);
       expect(signed.signatures).toHaveLength(1);
-      expect(wallet.keypair.verify(signed.hash(), signed.signatures[0]?.signature)).toBe(true);
+      expect(wallet.keypair.verify(signed.hash(), getFirstSignature(signed))).toBe(true);
       expect(wallet.callCount('signTransaction')).toBe(1);
     });
   });
