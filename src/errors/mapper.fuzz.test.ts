@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
 
-
-function getTestItem<T>(items: readonly T[], index: number): T {
-  const item = items[index];
-  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
-  return item;
-}
 const FUZZ_SEED = Number(process.env.FUZZ_SEED ?? 0x140e4404);
 const CASES_PER_CATEGORY = 150;
 const VALID_CODES = new Set<string>(Object.values(StellarErrorCode));
