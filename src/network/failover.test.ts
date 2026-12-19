@@ -2,6 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { FailoverHorizonClient, FailoverNetworkClient, FailoverSorobanClient } from './failover';
 import { StellarErrorCode, StellarKitError } from '../errors/mapper';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 interface MockClient {
   url: string;
 }
@@ -24,7 +30,7 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
       (url) => ({ url }),
     );
     expect(allowed.getEndpointHealth()).toHaveLength(1);
-    expect(allowed.getEndpointHealth()[0].healthy).toBe(true);
+    expect(getTestItem(allowed.getEndpointHealth(), 0).healthy).toBe(true);
   });
 
   it('fails over transparently to secondary endpoint on 503, 429, and network errors', async () => {
@@ -50,10 +56,10 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     expect(calledUrls).toEqual(['https://primary.rpc.example', 'https://backup.rpc.example']);
 
     const health = client.getEndpointHealth();
-    expect(health[0].healthy).toBe(false);
-    expect(health[0].totalFailures).toBe(1);
-    expect(health[1].healthy).toBe(true);
-    expect(health[1].totalRequests).toBe(1);
+    expect(getTestItem(health, 0).healthy).toBe(false);
+    expect(getTestItem(health, 0).totalFailures).toBe(1);
+    expect(getTestItem(health, 1).healthy).toBe(true);
+    expect(getTestItem(health, 1).totalRequests).toBe(1);
   });
 
   it('fails over on HTTP 429 with Retry-After and respects retryAfterMs cooldown', async () => {
@@ -77,16 +83,16 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
 
     expect(result).toBe('served-by-rpc-2');
     const health = client.getEndpointHealth();
-    expect(health[0].healthy).toBe(false);
-    expect(health[0].cooldownUntil).toBe(115_000);
+    expect(getTestItem(health, 0).healthy).toBe(false);
+    expect(getTestItem(health, 0).cooldownUntil).toBe(115_000);
 
     // Advance past 5s default cooldown but before 15s Retry-After — still in cooldown
     clock += 10_000;
-    expect(client.getEndpointHealth()[0].healthy).toBe(false);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(false);
 
     // Advance past 15s Retry-After — primary is re-enabled
     clock += 6_000;
-    expect(client.getEndpointHealth()[0].healthy).toBe(true);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(true);
   });
 
   it('does NOT fail over on deterministic 400 client or simulation errors', async () => {
@@ -117,8 +123,8 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
 
     // Only primary was called; backup was never tried and primary remains healthy
     expect(calledUrls).toEqual(['https://primary.rpc.example']);
-    expect(client.getEndpointHealth()[0].healthy).toBe(true);
-    expect(client.getEndpointHealth()[0].totalFailures).toBe(0);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(true);
+    expect(getTestItem(client.getEndpointHealth(), 0).totalFailures).toBe(0);
   });
 
   it('re-enables cooled-down primary endpoint after the configured cooldown window', async () => {
@@ -144,7 +150,7 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     // 2 consecutive failures trip the primary circuit breaker
     expect(await client.execute(op)).toBe('https://secondary.example');
     expect(await client.execute(op)).toBe('https://secondary.example');
-    expect(client.getEndpointHealth()[0].healthy).toBe(false);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(false);
 
     // While in cooldown, primary is skipped even if it recovers
     primaryDown = false;
@@ -154,7 +160,7 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     // After cooldown window expires, primary is automatically re-enabled and preferred
     clock += 25_000;
     expect(await client.execute(op)).toBe('https://primary.example');
-    expect(client.getEndpointHealth()[0].healthy).toBe(true);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(true);
   });
 
   it('fails over when an endpoint exceeds timeoutMs', async () => {
@@ -176,7 +182,7 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     });
 
     expect(result).toBe('fast-ok');
-    expect(client.getEndpointHealth()[0].healthy).toBe(false);
+    expect(getTestItem(client.getEndpointHealth(), 0).healthy).toBe(false);
   });
 
   it('instantiates FailoverSorobanClient and FailoverHorizonClient with real SDK servers', () => {
