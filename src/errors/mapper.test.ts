@@ -1,7 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
+import { Keypair } from '@stellar/stellar-sdk';
+import {
+  REDACTED_SECRET_PLACEHOLDER,
+  StellarErrorCode,
+  StellarKitError,
+  mapStellarError,
+  redactStellarSecrets,
+} from './mapper';
 
 describe('mapStellarError', () => {
+  it('does not automatically retry a cancelled request', () => {
+    const error = new StellarKitError(StellarErrorCode.ABORTED, 'Cancelled');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Start a new request');
+  });
+
+  it('asks the caller to fix invalid input before retrying', () => {
+    const error = new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Invalid timeout');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Correct the input parameters');
+  });
+
   it('returns a StellarKitError instance that extends Error', () => {
     const mapped = mapStellarError(new Error('Something went wrong'));
     expect(mapped).toBeInstanceOf(Error);
@@ -126,6 +145,90 @@ describe('mapStellarError', () => {
 
     const rejectedSig = mapStellarError(new Error('User rejected signature request'));
     expect(rejectedSig.code).toBe(StellarErrorCode.USER_REJECTED);
+  });
+
+  it('redacts valid Ed25519 secret seeds while keeping G... and C... addresses intact', () => {
+    const kp = Keypair.random();
+    const secret = kp.secret();
+    const pub = kp.publicKey();
+    const contractId = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
+    const raw = `Failed signing for ${pub} on contract ${contractId} using seed ${secret}`;
+
+    const redacted = redactStellarSecrets(raw);
+    expect(redacted).not.toContain(secret);
+    expect(redacted).toContain(REDACTED_SECRET_PLACEHOLDER);
+    expect(redacted).toContain(pub);
+    expect(redacted).toContain(contractId);
+
+    const mapped = mapStellarError(new Error(`RPC rejected key ${secret} for ${pub}`));
+    expect(mapped.message).not.toContain(secret);
+    expect(mapped.message).toContain(REDACTED_SECRET_PLACEHOLDER);
+    expect(mapped.message).toContain(pub);
+  });
+
+  it('serializes cleanly via toJSON() and toSafeString() even with circular originalError', () => {
+    const kp = Keypair.random();
+    const circular: Record<string, unknown> = {
+      secretSeed: kp.secret(),
+      response: {
+        data: {
+          extras: {
+            result_codes: { transaction: 'tx_bad_seq', operations: ['op_underfunded'] },
+          },
+        },
+      },
+    };
+    circular.self = circular;
+
+    const err = new StellarKitError(
+      StellarErrorCode.BAD_SEQUENCE,
+      `Bad sequence for ${kp.publicKey()} with leaked ${kp.secret()}`,
+      circular,
+    );
+
+    const json = err.toJSON();
+    expect(json.name).toBe('StellarKitError');
+    expect(json.code).toBe(StellarErrorCode.BAD_SEQUENCE);
+    expect(json.isRetryable).toBe(true);
+    expect(json.resultCodes).toEqual({
+      transaction: 'tx_bad_seq',
+      operations: ['op_underfunded'],
+    });
+    expect(json.suggestedAction).toBeTruthy();
+    expect(json.message).not.toContain(kp.secret());
+    expect(json.message).toContain(kp.publicKey());
+    expect('originalError' in json).toBe(false);
+
+    const stringified = JSON.stringify(err);
+    expect(stringified).toBe(err.toSafeString());
+    expect(stringified).not.toContain(kp.secret());
+    expect(JSON.parse(stringified)).toEqual(json);
+  });
+
+  it('safely handles null-prototype, circular, throwing-getter, Symbol, and BigInt inputs', () => {
+    const nullProto = Object.assign(Object.create(null), { message: 'Null proto error' });
+    expect(mapStellarError(nullProto)).toBeInstanceOf(StellarKitError);
+    expect(mapStellarError(nullProto).message).toBe('Null proto error');
+
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    circular.response = circular;
+    const mappedCircular = mapStellarError(circular);
+    expect(mappedCircular).toBeInstanceOf(StellarKitError);
+    expect(mappedCircular.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
+    expect(mappedCircular.message).toBe('An unknown error occurred.');
+
+    const throwingGetter = {
+      get message() {
+        throw new Error('getter failed');
+      },
+    };
+    const mappedGetter = mapStellarError(throwingGetter);
+    expect(mappedGetter).toBeInstanceOf(StellarKitError);
+    expect(mappedGetter.message).toBe('An unknown error occurred.');
+
+    expect(mapStellarError(Symbol('sym')).message).toBe('Symbol(sym)');
+    expect(mapStellarError(42n).message).toBe('42');
   });
 
   it('populates isRetryable, suggestedAction, and preserves Horizon resultCodes', () => {

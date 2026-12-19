@@ -1,5 +1,5 @@
 import { Asset, StrKey } from '@stellar/stellar-sdk';
-import { getNetwork, type NetworkName } from '../network';
+import { getNetwork, type CustomNetworkName } from '../network';
 import { mapStellarError } from '../errors';
 
 export interface RegisteredAsset {
@@ -71,7 +71,7 @@ export class AssetRegistry {
   private readonly contracts = new Map<string, RegisteredAsset>();
 
   constructor(
-    network: NetworkName = 'mainnet',
+    network: CustomNetworkName = 'mainnet',
     private readonly ttlMs = 300_000,
   ) {
     this.passphrase = getNetwork(network).networkPassphrase;
