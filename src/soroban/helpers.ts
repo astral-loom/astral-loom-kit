@@ -394,8 +394,8 @@ export async function submitAndPollTx<T = unknown>(
   params: SubmitAndPollParams,
 ): Promise<SubmitAndPollResult<T>> {
   const abortCtx = createManagedAbortContext({
-    signal: params.signal,
-    timeoutMs: params.timeoutMs,
+    ...(params.signal !== undefined ? { signal: params.signal } : {}),
+    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
   });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
