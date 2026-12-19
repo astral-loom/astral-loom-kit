@@ -6,6 +6,8 @@ export {
   type UseWalletResult,
   type WalletStatus,
 } from './useWallet';
+export * from './useSorobanMutation';
+export * from './useTransactionStatus';
 export {
   useContractEvents,
   type UseContractEventsOptions,

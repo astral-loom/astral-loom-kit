@@ -21,6 +21,7 @@ import {
 import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
+import type { WalletAdapter } from '../wallets';
 import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
 
 export type ScValTypeHint =
@@ -489,5 +490,146 @@ export async function submitAndPollTx<T = unknown>(
     throw mapped;
   } finally {
     abortCtx.cleanup();
+  }
+}
+
+export type SorobanInvokePhase = 'simulating' | 'awaiting_signature' | 'submitting' | 'polling';
+
+export interface InvokeContractWithWalletParams extends PrepareContractTxParams {
+  wallet: WalletAdapter;
+  /** Polling interval in milliseconds. Defaults to 1000ms. */
+  pollIntervalMs?: number;
+  /** Maximum number of poll attempts before timing out. Defaults to 30. */
+  maxAttempts?: number;
+  /** Optional AbortSignal to cancel polling cleanly. */
+  signal?: AbortSignal;
+  /** Optional callback invoked on each phase transition. */
+  onPhaseChange?: (phase: SorobanInvokePhase) => void;
+}
+
+function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Operation aborted.'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Operation aborted.'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Orchestrates a full Soroban state-mutating contract call:
+ * 1. Simulates and prepares the transaction (`simulating`)
+ * 2. Prompts the connected wallet to sign (`awaiting_signature`)
+ * 3. Submits the signed XDR to Soroban RPC (`submitting`)
+ * 4. Polls `getTransaction` until ledger confirmation (`polling`)
+ */
+export async function invokeContractWithWallet<T = unknown>(
+  params: InvokeContractWithWalletParams,
+): Promise<SubmitAndPollResult<T>> {
+  try {
+    const {
+      wallet,
+      network,
+      rpcUrl,
+      pollIntervalMs = 1000,
+      maxAttempts = 30,
+      signal,
+      onPhaseChange,
+    } = params;
+
+    const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
+    const server = params.server ?? createSorobanServer(network, rpcUrl);
+
+    onPhaseChange?.('simulating');
+    const preparedTx = await prepareContractTx({
+      contractId: params.contractId,
+      method: params.method,
+      args: params.args,
+      source: params.source,
+      sourceSequence: params.sourceSequence,
+      network,
+      fee: params.fee,
+      timeout: params.timeout,
+      memo: params.memo,
+      rpcUrl,
+      server,
+    });
+
+    if (signal?.aborted) {
+      throw new Error('Operation aborted.');
+    }
+
+    onPhaseChange?.('awaiting_signature');
+    const signedXdr = await wallet.signTransaction(preparedTx, network);
+
+    if (signal?.aborted) {
+      throw new Error('Operation aborted.');
+    }
+
+    onPhaseChange?.('submitting');
+    const signedTx = TransactionBuilder.fromXDR(
+      signedXdr,
+      networkConfig.networkPassphrase,
+    ) as Transaction;
+
+    const sendResp = await server.sendTransaction(signedTx);
+    if (sendResp.status === 'ERROR') {
+      throw new StellarKitError(
+        StellarErrorCode.SIMULATION_FAILED,
+        `Transaction submission rejected by Soroban RPC (status: ${sendResp.status}).`,
+        sendResp,
+      );
+    }
+
+    onPhaseChange?.('polling');
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        throw new Error('Operation aborted.');
+      }
+
+      const statusResp = await server.getTransaction(sendResp.hash);
+
+      if (statusResp.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const returnValue = statusResp.returnValue;
+        return {
+          hash: sendResp.hash,
+          status: 'SUCCESS',
+          ledger: statusResp.ledger,
+          returnValue,
+          decodedResult: returnValue ? scValToJs<T>(returnValue) : undefined,
+          response: statusResp,
+        };
+      }
+
+      if (statusResp.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw new StellarKitError(
+          StellarErrorCode.SIMULATION_FAILED,
+          `Soroban transaction ${sendResp.hash} failed on-chain.`,
+          statusResp,
+        );
+      }
+
+      if (attempt < maxAttempts - 1 && pollIntervalMs > 0) {
+        await waitWithSignal(pollIntervalMs, signal);
+      }
+    }
+
+    throw new StellarKitError(
+      StellarErrorCode.TX_EXPIRED,
+      `Timed out waiting for Soroban transaction ${sendResp.hash} confirmation after ${maxAttempts} attempts.`,
+      sendResp,
+    );
+  } catch (error) {
+    throw mapStellarError(error);
   }
 }
