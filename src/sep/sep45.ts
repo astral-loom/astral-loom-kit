@@ -119,12 +119,14 @@ export async function authenticateSep45(options: Sep45Options): Promise<string> 
       maxLength: 3,
     });
     requireAuth(entries.length === clients.size + 1);
+    const firstEntry = entries[0];
+    requireAuth(firstEntry !== undefined);
     const unsigned: Entry[] = [];
     let server: Entry | undefined;
     for (const entry of entries) {
       validateInvocation(entry, contract, expected);
       requireAuth(
-        entry.rootInvocation.toXDR('base64') === entries[0].rootInvocation.toXDR('base64'),
+        entry.rootInvocation.toXDR('base64') === firstEntry.rootInvocation.toXDR('base64'),
       );
       const c = credentials(entry);
       const address = Address.fromScAddress(c.address).toString();
@@ -141,7 +143,9 @@ export async function authenticateSep45(options: Sep45Options): Promise<string> 
     const signed = await options.signAuthEntries(unsigned);
     requireAuth(signed.length === unsigned.length);
     for (const [i, entry] of signed.entries()) {
-      const original = credentials(unsigned[i]),
+      const unsignedEntry = unsigned[i];
+      requireAuth(unsignedEntry !== undefined);
+      const original = credentials(unsignedEntry),
         updated = credentials(entry);
       requireAuth(
         updated.nonce === original.nonce &&
