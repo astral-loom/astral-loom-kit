@@ -1,0 +1,19 @@
+{
+  "name": "multisig-treasury-example",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Build a 2-of-3 multisig treasury payment, collect signatures, and verify its threshold with astral-loom-kit.",
+  "scripts": {
+    "start": "npx tsx index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "astral-loom-kit": "file:../.."
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

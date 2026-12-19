@@ -2,6 +2,11 @@ import { StellarToml } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Sep12Client, StellarKitError, StellarErrorCode } from '../index';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 function setup(
   response: Response,
   server: Record<string, string> = {
@@ -20,7 +25,7 @@ describe('SEP-12', () => {
   it.each(['NEEDS_INFO', 'ACCEPTED', 'PROCESSING', 'REJECTED'])('reads %s', async (status) => {
     const { client, send } = setup(Response.json({ status }));
     expect(await client.getCustomer({ id: 'a+b' }, 'test')).toEqual({ status });
-    const [url, init] = send.mock.calls[0];
+    const [url, init] = getTestItem(send.mock.calls, 0);
     expect(String(url)).toBe('https://kyc.example/v1/customer?id=a%2Bb');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test');
   });
@@ -29,19 +34,19 @@ describe('SEP-12', () => {
       KYC_SERVER: 'https://kyc.example/api//v1' + '/'.repeat(10000),
     });
     await client.getCustomer({}, 'test');
-    expect(String(send.mock.calls[0][0])).toBe('https://kyc.example/api//v1/customer');
+    expect(String(getTestItem(send.mock.calls, 0)[0])).toBe('https://kyc.example/api//v1/customer');
   });
   it('uses JSON for scalar fields', async () => {
     const { client, send } = setup(Response.json({ id: '1' }));
     expect(await client.putCustomer({ name: 'Example' }, 'test')).toEqual({ id: '1' });
-    expect(send.mock.calls[0][1]?.body).toBe('{"name":"Example"}');
+    expect(getTestItem(send.mock.calls, 0)[1]?.body).toBe('{"name":"Example"}');
   });
   it.each([new Uint8Array([1, 2]), new Blob([new Uint8Array([1, 2])])])(
     'uploads bytes with a browser-generated boundary',
     async (photo) => {
       const { client, send } = setup(Response.json({ id: '1' }));
       await client.putCustomer({ photo, id: 5 }, 'test');
-      const init = send.mock.calls[0][1];
+      const init = getTestItem(send.mock.calls, 0)[1];
       expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
       const body = init?.body as FormData;
       expect(body.get('id')).toBe('5');
@@ -55,15 +60,17 @@ describe('SEP-12', () => {
       TRANSFER_SERVER: 'https://fallback.example',
     });
     await client.deleteCustomer('account', 'test');
-    expect(String(send.mock.calls[0][0])).toBe('https://fallback.example/customer/account');
-    expect(send.mock.calls[0][1]?.method).toBe('DELETE');
+    expect(String(getTestItem(send.mock.calls, 0)[0])).toBe(
+      'https://fallback.example/customer/account',
+    );
+    expect(getTestItem(send.mock.calls, 0)[1]?.method).toBe('DELETE');
   });
   it('verifies customer fields', async () => {
     const { client, send } = setup(Response.json({ status: 'ACCEPTED' }));
     expect(await client.putCustomerVerification({ id: '1' }, 'test')).toEqual({
       status: 'ACCEPTED',
     });
-    expect(String(send.mock.calls[0][0])).toContain('/customer/verification');
+    expect(String(getTestItem(send.mock.calls, 0)[0])).toContain('/customer/verification');
   });
   it.each([
     [401, StellarErrorCode.BAD_AUTH],

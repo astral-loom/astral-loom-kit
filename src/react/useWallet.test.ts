@@ -111,6 +111,12 @@ function renderUseWallet(
   };
 }
 
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    await Promise.resolve();
+  }
+}
+
 describe('useWallet React hook', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -263,5 +269,278 @@ describe('useWallet React hook', () => {
     expect(state.status).toBe('connected');
     expect(state.publicKey).toBe('GALBEDO_KEY');
     expect(state.activeWalletId).toBe('albedo');
+  });
+
+  it('auto-reconnects on mount using getPublicKey and maps failures', async () => {
+    const existingKey = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const walletManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn().mockResolvedValue(existingKey),
+      getActiveWalletId: () => 'freighter',
+    };
+
+    const { render } = renderUseWallet(walletManager, undefined, 'testnet');
+    render();
+    await flushMicrotasks();
+    const state = render();
+    expect(state.status).toBe('connected');
+    expect(state.publicKey).toBe(existingKey);
+    expect(state.activeWalletId).toBe('freighter');
+    expect(state.error).toBeNull();
+
+    const failingManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn().mockRejectedValue(new Error('User rejected the request')),
+    };
+    const failing = renderUseWallet(failingManager, undefined, 'testnet');
+    failing.render();
+    await flushMicrotasks();
+    const failedState = failing.render();
+    expect(failedState.status).toBe('error');
+    expect(failedState.error?.code).toBe(StellarErrorCode.USER_REJECTED);
+
+    const emptyManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn().mockResolvedValue(null),
+    };
+    const empty = renderUseWallet(emptyManager, undefined, 'testnet');
+    empty.render();
+    await flushMicrotasks();
+    const emptyState = empty.render();
+    expect(emptyState.status).toBe('idle');
+    expect(emptyState.publicKey).toBeNull();
+  });
+
+  it('ignores auto-reconnect results that resolve after unmount or a newer connection attempt', async () => {
+    let resolveAuto!: (key: string) => void;
+    const walletManager: WalletManager = {
+      connect: vi.fn().mockResolvedValue('GNEWKEY'),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveAuto = resolve;
+          }),
+      ),
+      getActiveWalletId: () => 'albedo',
+    };
+
+    const { render, unmount } = renderUseWallet(walletManager);
+    render();
+    await flushMicrotasks();
+    unmount();
+    resolveAuto('GSTALEKEY');
+    await flushMicrotasks();
+    expect(hookRuntime.getStateUpdatesAfterUnmount()).toBe(0);
+
+    let rejectAuto!: (error: Error) => void;
+    const rejectingManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn(
+        () =>
+          new Promise<string>((_resolve, reject) => {
+            rejectAuto = reject;
+          }),
+      ),
+    };
+    const unmounted = renderUseWallet(rejectingManager);
+    unmounted.render();
+    await flushMicrotasks();
+    unmounted.unmount();
+    rejectAuto(new Error('User rejected the request'));
+    await flushMicrotasks();
+    expect(hookRuntime.getStateUpdatesAfterUnmount()).toBe(0);
+
+    let resolveAuto2!: (key: string) => void;
+    const racingManager: WalletManager = {
+      connect: vi.fn().mockResolvedValue('GNEWKEY'),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn(),
+      getPublicKey: vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveAuto2 = resolve;
+          }),
+      ),
+      getActiveWalletId: () => 'freighter',
+    };
+    const racing = renderUseWallet(racingManager);
+    let state = racing.render();
+    await flushMicrotasks();
+    const connectPromise = state.connect();
+    await connectPromise;
+    resolveAuto2('GSTALEKEY');
+    await flushMicrotasks();
+    state = racing.render();
+    expect(state.status).toBe('connected');
+    expect(state.publicKey).toBe('GNEWKEY');
+    expect(state.activeWalletId).toBe('freighter');
+  });
+
+  it('maps disconnect failures and ignores completion after unmount or a newer attempt', async () => {
+    const failingManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn().mockRejectedValue(new Error('User rejected the request')),
+      signTransaction: vi.fn(),
+    };
+    const failing = renderUseWallet(failingManager, { autoReconnect: false });
+    let state = failing.render();
+    await expect(state.disconnect()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof StellarKitError && err.code === StellarErrorCode.USER_REJECTED,
+    );
+    state = failing.render();
+    expect(state.status).toBe('error');
+    expect(state.error?.code).toBe(StellarErrorCode.USER_REJECTED);
+
+    let resolveDisconnect!: () => void;
+    const slowManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDisconnect = resolve;
+          }),
+      ),
+      signTransaction: vi.fn(),
+    };
+    const unmounted = renderUseWallet(slowManager, { autoReconnect: false });
+    const unmountedState = unmounted.render();
+    const disconnectPromise = unmountedState.disconnect();
+    unmounted.unmount();
+    resolveDisconnect();
+    await disconnectPromise;
+    expect(hookRuntime.getStateUpdatesAfterUnmount()).toBe(0);
+
+    let rejectDisconnect!: (error: Error) => void;
+    const rejectManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectDisconnect = reject;
+          }),
+      ),
+      signTransaction: vi.fn(),
+    };
+    const rejectUnmounted = renderUseWallet(rejectManager, { autoReconnect: false });
+    const rejectState = rejectUnmounted.render();
+    const rejectedPromise = rejectState.disconnect();
+    const assertion = expect(rejectedPromise).rejects.toMatchObject({
+      code: StellarErrorCode.USER_REJECTED,
+    });
+    rejectUnmounted.unmount();
+    rejectDisconnect(new Error('User rejected the request'));
+    await assertion;
+    expect(hookRuntime.getStateUpdatesAfterUnmount()).toBe(0);
+
+    let resolveFirst!: () => void;
+    let resolveSecond!: () => void;
+    let disconnectCalls = 0;
+    const racingManager: WalletManager = {
+      connect: vi.fn(),
+      disconnect: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            disconnectCalls += 1;
+            if (disconnectCalls === 1) {
+              resolveFirst = resolve;
+            } else {
+              resolveSecond = resolve;
+            }
+          }),
+      ),
+      signTransaction: vi.fn(),
+    };
+    const racing = renderUseWallet(racingManager, { autoReconnect: false });
+    const raceState = racing.render();
+    const firstDisconnect = raceState.disconnect();
+    const secondDisconnect = raceState.disconnect();
+    resolveSecond();
+    await secondDisconnect;
+    resolveFirst();
+    await firstDisconnect;
+    expect(racing.render().status).toBe('idle');
+  });
+
+  it('requires a network for signing and guards unmounted state updates', async () => {
+    const walletManager: WalletManager = {
+      connect: vi.fn().mockResolvedValue('GKEY'),
+      disconnect: vi.fn(),
+      signTransaction: vi.fn().mockResolvedValue('SIGNED_XDR'),
+    };
+    const missing = renderUseWallet(walletManager, { autoReconnect: false });
+    let state = missing.render();
+    await expect(state.signTransaction({} as Transaction)).rejects.toMatchObject({
+      code: StellarErrorCode.INVALID_INPUT,
+    });
+    state = missing.render();
+    expect(state.error?.code).toBe(StellarErrorCode.INVALID_INPUT);
+
+    const ok = renderUseWallet(walletManager, { autoReconnect: false }, 'testnet');
+    const okState = ok.render();
+    await expect(okState.signTransaction({} as Transaction, 'mainnet')).resolves.toBe('SIGNED_XDR');
+    expect(walletManager.signTransaction).toHaveBeenCalledWith(expect.any(Object), 'mainnet');
+    expect(ok.render().error).toBeNull();
+
+    const unmounted = renderUseWallet(walletManager, { autoReconnect: false });
+    const unmountedState = unmounted.render();
+    unmounted.unmount();
+    await expect(unmountedState.signTransaction({} as Transaction)).rejects.toMatchObject({
+      code: StellarErrorCode.INVALID_INPUT,
+    });
+    await expect(unmountedState.signTransaction({} as Transaction, 'testnet')).resolves.toBe(
+      'SIGNED_XDR',
+    );
+    unmountedState.clearError();
+    expect(hookRuntime.getStateUpdatesAfterUnmount()).toBe(0);
+  });
+
+  it('maps signing errors, clears them on success, and restores connected status via clearError', async () => {
+    const walletManager: WalletManager = {
+      connect: vi.fn().mockResolvedValue('GKEY'),
+      disconnect: vi.fn().mockRejectedValue(new Error('User rejected the request')),
+      signTransaction: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('User rejected the request'))
+        .mockResolvedValueOnce('SIGNED_XDR'),
+    };
+    const { render } = renderUseWallet(walletManager, { autoReconnect: false }, 'testnet');
+    let state = render();
+
+    await state.connect();
+    state = render();
+    expect(state.publicKey).toBe('GKEY');
+    state.clearError();
+    expect(state.status).toBe('connected');
+
+    await expect(state.signTransaction({} as Transaction)).rejects.toMatchObject({
+      code: StellarErrorCode.USER_REJECTED,
+    });
+    state = render();
+    expect(state.error?.code).toBe(StellarErrorCode.USER_REJECTED);
+
+    await expect(state.signTransaction({} as Transaction)).resolves.toBe('SIGNED_XDR');
+    state = render();
+    expect(state.error).toBeNull();
+
+    await expect(state.disconnect()).rejects.toMatchObject({
+      code: StellarErrorCode.USER_REJECTED,
+    });
+    state = render();
+    expect(state.status).toBe('error');
+    state.clearError();
+    state = render();
+    expect(state.status).toBe('connected');
+    expect(state.error).toBeNull();
   });
 });

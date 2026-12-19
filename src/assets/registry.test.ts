@@ -35,11 +35,25 @@ describe('AssetRegistry', () => {
       { ...usd, icon: '%' },
       { ...usd, contract },
       { ...usd, decimals: -1 },
+      { ...usd, decimals: 300 },
+      { ...usd, name: 123 },
+      { ...usd, domain: 123 },
+      { ...usd, icon: 123 },
+      { ...usd, contract: 'other-contract', contractId: contract },
       { contract, name: 'Gold', decimals: 3 },
     ]);
     expect(r.search('')).toHaveLength(2);
     expect(r.get(contract)).toMatchObject({ name: 'Gold', decimals: 3 });
     expect(r.get('USD:' + issuer)).toBeUndefined();
+  });
+  it('rejects payloads without an assets array', async () => {
+    const r = new AssetRegistry();
+    await expect(r.load({ assets: 'not-an-array' as unknown as unknown[] })).rejects.toThrow(
+      'Missing assets array',
+    );
+    await expect(r.load(null as unknown as readonly unknown[])).rejects.toThrow(
+      'Missing assets array',
+    );
   });
   it('expires cached URLs and preserves the previous list on failure', async () => {
     vi.useFakeTimers();
