@@ -19,6 +19,12 @@ import {
 import { buildInvokeContractTx } from '../soroban/helpers';
 import { StellarKitError } from '../errors';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.random().publicKey(),
   destination = Keypair.random().publicKey(),
   issuer = Keypair.random().publicKey();
@@ -42,7 +48,7 @@ const factories = [
       ...common,
       destinations: [{ destination, amount: '1' }],
       assetCode: 'XLM',
-      preconditions,
+      ...(preconditions === undefined ? {} : { preconditions }),
     }),
   (preconditions?: TransactionPreconditionsInput) =>
     buildPathPayment({
@@ -52,14 +58,14 @@ const factories = [
       destination,
       destAssetCode: 'XLM',
       destAmount: '1',
-      preconditions,
+      ...(preconditions === undefined ? {} : { preconditions }),
     }),
   (preconditions?: TransactionPreconditionsInput) =>
     buildInvokeContractTx({
       ...common,
       contractId: StrKey.encodeContract(new Uint8Array(32)),
       method: 'hello',
-      preconditions,
+      ...(preconditions === undefined ? {} : { preconditions }),
     }),
 ];
 
@@ -83,9 +89,9 @@ describe('CAP-21 preconditions', () => {
   });
   it('preserves the full uint64 sequence-age range without numeric truncation', () => {
     const max = (1n << 64n) - 1n;
-    expect(factories[0]({ minAccountSequenceAge: max }).minAccountSequenceAge).toBe(max);
-    expect(() => factories[0]({ minAccountSequenceAge: max + 1n })).toThrow(StellarKitError);
-    expect(() => factories[0]({ minAccountSequenceAge: -1n })).toThrow(StellarKitError);
+    expect(getTestItem(factories, 0)({ minAccountSequenceAge: max }).minAccountSequenceAge).toBe(max);
+    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: max + 1n })).toThrow(StellarKitError);
+    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: -1n })).toThrow(StellarKitError);
   });
   it('allows zero-valued constraints, unbounded ledgers, and explicit infinite timeout', () => {
     const builder = new TransactionBuilder(new Account(source, '1'), {
@@ -104,7 +110,7 @@ describe('CAP-21 preconditions', () => {
       0,
     )
       .addOperation(
-        buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM' }).tx.operations[0],
+        buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM' }).getTestItem(tx.operations, 0),
       )
       .build();
     expect(tx.timeBounds?.maxTime).toBe('0');
