@@ -13,6 +13,12 @@ import {
 } from '../horizon/streams';
 import { buildInvokeContractTx, submitAndPollTx } from '../soroban/helpers';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const publicKey = Keypair.random().publicKey();
 const contractId = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 const source = Keypair.random().publicKey();
@@ -259,10 +265,10 @@ describe('resource cleanup regressions', () => {
         server: first.server,
       });
 
-      first.payments[0].callbacks.onerror(new Error('disconnect'));
+      getTestItem(first.payments, 0).callbacks.onerror(new Error('disconnect'));
       expect(vi.getTimerCount()).toBe(1);
       unsubscribe();
-      expect(first.payments[0].close).toHaveBeenCalledOnce();
+      expect(getTestItem(first.payments, 0).close).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
 
       const second = createStreamServer();
@@ -275,10 +281,10 @@ describe('resource cleanup regressions', () => {
         server: second.server,
       });
 
-      second.ledgers[0].callbacks.onerror(new Error('disconnect'));
+      getTestItem(second.ledgers, 0).callbacks.onerror(new Error('disconnect'));
       expect(vi.getTimerCount()).toBe(1);
       abortController.abort();
-      expect(second.ledgers[0].close).toHaveBeenCalledOnce();
+      expect(getTestItem(second.ledgers, 0).close).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -295,7 +301,7 @@ describe('resource cleanup regressions', () => {
         server,
       });
 
-      payments[0].close.mockImplementation(() => {
+      getTestItem(payments, 0).close.mockImplementation(() => {
         throw closeError;
       });
 
@@ -323,7 +329,7 @@ describe('resource cleanup regressions', () => {
           server,
         });
 
-        payments[0].callbacks.onerror(new Error('disconnect'));
+        getTestItem(payments, 0).callbacks.onerror(new Error('disconnect'));
         unsubscribe();
         added += addSpy.mock.calls.filter(([type]) => type === 'abort').length;
         removed += removeSpy.mock.calls.filter(([type]) => type === 'abort').length;
