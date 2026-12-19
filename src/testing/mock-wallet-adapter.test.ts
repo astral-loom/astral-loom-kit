@@ -149,7 +149,7 @@ describe('MockWalletAdapter', () => {
         const signedXdr = await wallet.signTransaction(tx, network);
         const signed = TransactionBuilder.fromXDR(signedXdr, passphrase);
         expect(signed.signatures).toHaveLength(1);
-        expect(keypair.verify(signed.hash(), signed.signatures[0]?.signature)).toBe(true);
+        expect(keypair.verify(signed.hash(), getFirstSignature(signed))).toBe(true);
       }
     });
 
