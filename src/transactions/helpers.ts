@@ -13,6 +13,7 @@ import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 import { xlmToStroops } from '../utils/amounts';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
+import { assertWalletNetworkMatch } from '../wallets/network-guard';
 
 /** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
 export const DEFAULT_TX_TIMEOUT = 180;
@@ -431,6 +432,12 @@ export interface BuildAndSignTransactionParams {
   network: CustomNetworkName;
   /** Optional observability lifecycle hooks. */
   hooks?: StellarKitHooks;
+  /**
+   * Ask the wallet which network it is on before anything is built or signed, and refuse with
+   * `NETWORK_MISMATCH` when it differs from `network`. An adapter that cannot report its network
+   * is not refused. Defaults to `false`.
+   */
+  strictNetworkCheck?: boolean;
 }
 
 export interface BuildAndSignResult {
@@ -451,6 +458,9 @@ export async function buildAndSignTransaction(
     const { build, adapter, network } = params;
     // Validate network upfront before invoking builder or wallet prompt
     getNetwork(network);
+    if (params.strictNetworkCheck) {
+      await assertWalletNetworkMatch(adapter, network);
+    }
     const transaction = await build();
     const signedXdr = await adapter.signTransaction(transaction, network);
     return { transaction, signedXdr };
