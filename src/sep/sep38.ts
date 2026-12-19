@@ -480,7 +480,7 @@ export class Sep38Client {
         `Invalid SEP-38 base URL "${baseUrl}".`,
       );
     }
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.baseUrl = stripTrailingSlashes(baseUrl);
     const fetchImpl = options.fetch ?? globalThis.fetch;
     if (typeof fetchImpl !== 'function') {
       throw new StellarKitError(
@@ -654,4 +654,12 @@ export class Sep38Client {
 
     return payload as T;
   }
+}
+
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charAt(end - 1) === '/') {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }

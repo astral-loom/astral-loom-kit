@@ -330,11 +330,11 @@ function decodeScAddress(
 }
 
 function decodeAssetCode(value: unknown): string | undefined {
-  if (typeof value === 'string') return value.replace(/\0+$/g, '');
+  if (typeof value === 'string') return stripTrailingNulls(value);
   const bytes = toBytes(value);
   if (!bytes) return undefined;
   try {
-    return new TextDecoder().decode(bytes).replace(/\0+$/g, '');
+    return stripTrailingNulls(new TextDecoder().decode(bytes));
   } catch {
     return undefined;
   }
@@ -718,4 +718,12 @@ export function decodeFootprintKey(key: unknown): DecodedFootprintKey {
   } catch (error) {
     throw StellarKitError.from(error);
   }
+}
+
+function stripTrailingNulls(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0) {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }
