@@ -197,6 +197,7 @@ export async function prepareSmartAccountTx(
         contractId,
         method,
         ...(args === undefined ? {} : { args }),
+      });
 
     const authEntry = buildSmartAccountAuthEntry({
       contractAccountId,
