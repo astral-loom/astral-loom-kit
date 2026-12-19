@@ -62,7 +62,9 @@ vi.mock('react', () => ({
     if (!prev || depsChanged(prev.deps, deps)) {
       harness.callbacks[idx] = { fn, deps };
     }
-    return harness.callbacks[idx].fn;
+    const callback = harness.callbacks[idx];
+    if (!callback) throw new Error('Missing callback in hook harness.');
+    return callback.fn;
   },
   useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
     const idx = harness.effectCursor++;
@@ -72,8 +74,8 @@ vi.mock('react', () => ({
         prev?.cleanup?.();
         const cleanup = effect();
         harness.effects[idx] = {
-          deps,
-          cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+          ...(deps !== undefined ? { deps } : {}),
+          ...(typeof cleanup === 'function' ? { cleanup } : {}),
         };
       });
     }
@@ -249,14 +251,14 @@ describe('useSorobanRead', () => {
       }),
     );
     expect(reader).toHaveBeenCalledTimes(1);
-    expect(signals[0].aborted).toBe(false);
+    expect(signals[0]?.aborted).toBe(false);
 
     vi.advanceTimersByTime(6000);
     expect(reader).toHaveBeenCalledTimes(3);
 
     // Unmount should abort the latest signal and clear the interval
     resetHarness();
-    expect(signals[signals.length - 1].aborted).toBe(true);
+    expect(signals.at(-1)?.aborted).toBe(true);
 
     vi.advanceTimersByTime(9000);
     expect(reader).toHaveBeenCalledTimes(3);
