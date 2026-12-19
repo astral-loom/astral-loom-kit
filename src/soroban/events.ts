@@ -20,21 +20,21 @@ export interface SubscribeContractEventsOptions {
   /** Stellar network to poll for contract events. */
   network: NetworkName;
   /** Optional contract IDs to filter events by. Ignored when `filters` is provided. */
-  contractIds?: string[];
+  contractIds?: string[] | undefined;
   /** Optional raw Soroban RPC event filters. */
-  filters?: rpc.Api.EventFilter[];
+  filters?: rpc.Api.EventFilter[] | undefined;
   /** Ledger to start reading from when no `cursor` is supplied. Defaults to the latest ledger. */
-  startLedger?: number;
+  startLedger?: number | undefined;
   /** Pagination cursor to resume from. Takes precedence over `startLedger`. */
-  cursor?: string;
+  cursor?: string | undefined;
   /** Maximum number of events to request per poll. Defaults to 100. */
-  limit?: number;
+  limit?: number | undefined;
   /** Delay between polls in milliseconds. Defaults to 1500ms. */
-  pollIntervalMs?: number;
+  pollIntervalMs?: number | undefined;
   /** Optional custom Soroban RPC URL override. */
-  rpcUrl?: string;
+  rpcUrl?: string | undefined;
   /** Optional pre-configured Soroban RPC server. */
-  server?: rpc.Server;
+  server?: rpc.Server | undefined;
   /** Optional abort signal that stops the subscription. */
   signal?: AbortSignal;
   /** Called for each decoded event. */
