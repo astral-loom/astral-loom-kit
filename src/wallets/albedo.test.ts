@@ -10,7 +10,7 @@ vi.mock('@albedo-link/intent', () => {
     default: {
       publicKey: mockPublicKey,
       tx: mockTx,
-    }
+    },
   };
 });
 
@@ -41,12 +41,14 @@ describe('AlbedoAdapter', () => {
 
   it('should sign a transaction and return the signed XDR', async () => {
     mockTx.mockResolvedValueOnce({ signed_envelope_xdr: 'mock_signed_xdr' });
-    
+
     const { Keypair } = await import('@stellar/stellar-sdk');
     const tx = new TransactionBuilder(new Account(Keypair.random().publicKey(), '1'), {
       fee: '100',
       networkPassphrase: Networks.TESTNET,
-    }).setTimeout(0).build();
+    })
+      .setTimeout(0)
+      .build();
 
     const signedXdr = await adapter.signTransaction(tx, 'testnet');
     expect(signedXdr).toBe('mock_signed_xdr');

@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Asset, Transaction } from '@stellar/stellar-sdk';
-import {
-  buildPayment,
-  buildTrustline,
-  buildBatchPayment,
-  buildPathPayment,
-} from './helpers';
+import { buildPayment, buildTrustline, buildBatchPayment, buildPathPayment } from './helpers';
 
 const SOURCE = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const SOURCE_SEQUENCE = '100';
@@ -26,7 +21,9 @@ describe('buildPayment', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.payment
+    >;
     expect(op.type).toBe('payment');
     expect(op.destination).toBe(DESTINATION);
     expect(op.asset.isNative()).toBe(true);
@@ -46,7 +43,9 @@ describe('buildPayment', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.payment
+    >;
     expect(op.type).toBe('payment');
     expect(op.asset.code).toBe('USDC');
     expect(op.asset.issuer).toBe(ISSUER);
@@ -107,7 +106,9 @@ describe('buildTrustline', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.changeTrust>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.changeTrust
+    >;
     expect(op.type).toBe('changeTrust');
     expect((op.line as Asset).code).toBe('USDC');
     expect((op.line as Asset).issuer).toBe(ISSUER);
@@ -124,7 +125,9 @@ describe('buildTrustline', () => {
     });
 
     expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.changeTrust>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.changeTrust
+    >;
     expect(op.limit).toBe('1000.0000000');
   });
 });
@@ -172,7 +175,9 @@ describe('buildBatchPayment', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(3);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.payment>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.payment
+    >;
     expect(op.asset.code).toBe('USDC');
     expect(op.asset.issuer).toBe(ISSUER);
   });
@@ -214,7 +219,9 @@ describe('buildPathPayment', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(1);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive
+    >;
     expect(op.type).toBe('pathPaymentStrictReceive');
     expect(op.sendAsset.isNative()).toBe(true);
     expect(op.sendMax).toBe('100.0000000');
@@ -242,7 +249,9 @@ describe('buildPathPayment', () => {
     });
 
     expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive
+    >;
     expect(op.sendAsset.code).toBe('EUR');
     expect(op.sendAsset.issuer).toBe(sendIssuer);
   });
@@ -261,7 +270,9 @@ describe('buildPathPayment', () => {
     });
 
     expect(tx).toBeInstanceOf(Transaction);
-    const op = tx.operations[0] as ReturnType<typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive>;
+    const op = tx.operations[0] as ReturnType<
+      typeof import('@stellar/stellar-sdk').Operation.pathPaymentStrictReceive
+    >;
     expect(op.path).toHaveLength(0);
   });
 });
