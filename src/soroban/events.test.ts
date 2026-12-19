@@ -3,6 +3,12 @@ import { Contract, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
 import { decodeContractEvent, subscribeContractEvents } from './events';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const CONTRACT_ID = 'CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE';
 
 function makeRawEvent(id: string, value = 42): rpc.Api.EventResponse {
@@ -211,7 +217,7 @@ describe('subscribeContractEvents', () => {
 
     await vi.advanceTimersByTimeAsync(1);
     expect(onError).toHaveBeenCalledTimes(1);
-    const mapped = onError.mock.calls[0][0];
+    const mapped = getTestItem(onError.mock.calls, 0)[0];
     expect(mapped).toBeInstanceOf(StellarKitError);
     expect(mapped.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
 
