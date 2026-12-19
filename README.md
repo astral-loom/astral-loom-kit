@@ -193,7 +193,6 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
-
 ## Testing utilities
 
 `astral-loom-kit/testing` ships in-memory test doubles for wallet adapters, Soroban RPC, and Horizon. The subpath is built separately from the main entry point so mocks never inflate production bundles.
@@ -273,3 +272,19 @@ const result = await horizon.submitTransaction(signedTx);
 ```
 
 Configure accounts, balances, fee stats, operations, errors, and submit responses (single values, queues, or handlers). Operations support `forAccount`, `forLedger`, `forTransaction`, `includeFailed`, `limit`, `order`, `cursor`, and `call`. Thrown errors remain raw so the code under test can map them through `mapStellarError`.
+## Transaction composition and preconditions
+
+See the [helper guide](docs/TRANSACTION_BUILDERS.md) for API examples, validation rules and transaction semantics.
+
+## Account accounting, timebounds and signers
+
+See the [helper guide](docs/ACCOUNT_AND_SIGNER_HELPERS.md) for API examples, validation rules and transaction semantics.
+
+## Classic operation builders
+
+Build sponsored accounts and trustlines, revoke all seven sponsorship target types,
+provide or withdraw AMM liquidity with canonical asset ordering, and use issuer
+clawback and trustline flag controls. All builders return unsigned transactions
+with the common memo, fee, timeout and CAP-21 options. See
+[the classic operation builder guide](docs/CLASSIC_OPERATION_BUILDERS.md) for API
+shapes, source accounts, exact amount/price units and signing requirements.
