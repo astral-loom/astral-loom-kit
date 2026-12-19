@@ -146,8 +146,8 @@ export type SimulateContractResult<T = unknown> =
   | {
       status: 'success';
       minResourceFee: string;
-      retval?: xdr.ScVal;
-      decodedResult?: T;
+      retval?: xdr.ScVal | undefined;
+      decodedResult?: T | undefined;
       simulation: rpc.Api.SimulateTransactionSuccessResponse;
     }
   | {
@@ -173,8 +173,8 @@ export async function simulateContractCall<T = unknown>(
   if (hooks?.onSimulationStart) {
     invokeHookSafely(hooks.onSimulationStart, {
       network: params.network,
-      ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
-      ...(params.method !== undefined ? { method: params.method } : {}),
+      contractId: params.contractId,
+      method: params.method,
       timestamp: startTime,
     });
   }
@@ -194,8 +194,8 @@ export async function simulateContractCall<T = unknown>(
           status: 'restore',
           durationMs: Date.now() - startTime,
           minResourceFee: simResponse.minResourceFee,
-          ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
-          ...(params.method !== undefined ? { method: params.method } : {}),
+          contractId: params.contractId,
+          method: params.method,
         });
       }
       return {
@@ -213,15 +213,15 @@ export async function simulateContractCall<T = unknown>(
         status: 'success',
         durationMs: Date.now() - startTime,
         minResourceFee: simResponse.minResourceFee,
-        ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
-        ...(params.method !== undefined ? { method: params.method } : {}),
+        contractId: params.contractId,
+        method: params.method,
       });
     }
     return {
       status: 'success',
       minResourceFee: simResponse.minResourceFee,
-      ...(retval !== undefined ? { retval } : {}),
-      ...(retval !== undefined ? { decodedResult: scValToJs<T>(retval) } : {}),
+      retval,
+      decodedResult: retval !== undefined ? scValToJs<T>(retval) : undefined,
       simulation: simResponse,
     };
   } catch (error) {
@@ -233,8 +233,8 @@ export async function simulateContractCall<T = unknown>(
           network: params.network,
           status: 'error',
           durationMs,
-          ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
-          ...(params.method !== undefined ? { method: params.method } : {}),
+          contractId: params.contractId,
+          method: params.method,
           error: mapped,
         });
       }
@@ -345,9 +345,9 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
       transaction: unsignedTx,
       network: params.network,
       server,
-      ...(params.signal !== undefined ? { signal: params.signal } : {}),
-      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+      hooks: params.hooks,
       contractId: params.contractId,
       method: params.method,
     });
@@ -385,7 +385,7 @@ export interface SubmitAndPollResult<T = unknown> {
   hash: string;
   status: 'SUCCESS';
   ledger: number;
-  returnValue?: xdr.ScVal;
+  returnValue?: xdr.ScVal | undefined;
   decodedResult?: T;
   response: rpc.Api.GetSuccessfulTransactionResponse;
 }
@@ -455,8 +455,8 @@ export async function submitAndPollTx<T = unknown>(
           hash: sendResp.hash,
           status: 'SUCCESS',
           ledger: statusResp.ledger,
-          ...(returnValue !== undefined ? { returnValue } : {}),
-          ...(returnValue !== undefined ? { decodedResult: scValToJs<T>(returnValue) } : {}),
+          returnValue,
+          decodedResult: returnValue !== undefined ? scValToJs<T>(returnValue) : undefined,
           response: statusResp,
         };
       }
@@ -487,7 +487,7 @@ export async function submitAndPollTx<T = unknown>(
         operation: 'submitAndPollTx',
         error: mapped,
         durationMs: Date.now() - startTime,
-        ...(submittedHash !== undefined ? { hash: submittedHash } : {}),
+        hash: submittedHash,
       });
     }
     throw mapped;
