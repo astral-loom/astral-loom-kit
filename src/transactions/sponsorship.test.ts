@@ -214,7 +214,7 @@ describe('buildRevokeSponsorship', () => {
   ];
   it.each(cases)('matches exact SDK XDR for target %j', (target, expected) => {
     const tx = buildRevokeSponsorship({ ...common, target });
-    expect(operations(tx)[0].toXdr('hex')).toBe(expected.toXdr('hex'));
+    expect(getTestItem(operations(tx), 0).toXdr('hex')).toBe(expected.toXdr('hex'));
     expect(tx.operations).toHaveLength(1);
   });
 
@@ -224,7 +224,7 @@ describe('buildRevokeSponsorship', () => {
       account: sponsoredAccount,
       asset: new LiquidityPoolId(poolId),
     };
-    expect(buildRevokeSponsorship({ ...common, target }).getTestItem(operations, 0).type).toBe(
+    expect(getTestItem(operations(buildRevokeSponsorship({ ...common, target })), 0).type).toBe(
       'revokeTrustlineSponsorship',
     );
   });
