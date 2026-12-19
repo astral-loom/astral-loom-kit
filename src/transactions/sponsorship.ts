@@ -110,7 +110,7 @@ export function buildSponsoredTrustline(params: BuildSponsoredTrustlineParams): 
       operations: [
         Operation.changeTrust({
           asset: params.asset,
-          limit: params.limit,
+          ...(params.limit !== undefined ? { limit: params.limit } : {}),
           source: assertValidPublicKey(params.sponsoredAccount, 'sponsoredAccount'),
         }),
       ],
