@@ -98,7 +98,7 @@ export class TransactionPipeline {
     return this.append(() =>
       Operation.changeTrust({
         asset: new Asset(params.assetCode, params.assetIssuer),
-        limit: params.limit,
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
       }),
     );
   }
