@@ -12,8 +12,8 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
+  CustomNetworkName,
   LoomRequestCache,
-  NetworkName,
   SIMULATION_SOURCE_ACCOUNT,
   createSorobanServer,
   getNetwork,
@@ -127,7 +127,7 @@ export function scValToJs<T = unknown>(val: xdr.ScVal): T {
 
 export interface SimulateContractParams {
   transaction: Transaction;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
   signal?: AbortSignal;
@@ -254,7 +254,7 @@ export interface ReadContractParams {
   contractId: string;
   method: string;
   args?: xdr.ScVal[];
-  network: NetworkName;
+  network: CustomNetworkName;
   source?: string;
   rpcUrl?: string;
   server?: rpc.Server;
@@ -262,6 +262,7 @@ export interface ReadContractParams {
   cache?: LoomRequestCache;
   /** Optional per-call TTL override in milliseconds when `cache` is provided. */
   cacheTtlMs?: number;
+  /** Optional AbortSignal to cancel the read-only simulation. */
   signal?: AbortSignal;
   timeoutMs?: number;
   hooks?: StellarKitHooks;
@@ -365,7 +366,7 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
 export interface SubmitAndPollParams {
   /** Signed Stellar transaction or base64 XDR envelope. */
   transaction: Transaction | string;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
   /** Polling interval in milliseconds. Defaults to 1000ms. */
