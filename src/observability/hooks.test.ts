@@ -11,6 +11,12 @@ import { buildAndSignTransaction, buildPayment } from '../transactions/helpers';
 import { StellarErrorCode, StellarKitError } from '../errors/mapper';
 import type { WalletAdapter } from '../wallets/adapters';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const VALID_CONTRACT_ID = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
 const SOURCE_PUBLIC = Keypair.random().publicKey();
 const DEST_PUBLIC = Keypair.random().publicKey();
@@ -105,7 +111,7 @@ describe('observability hooks (StellarKitHooks & createHookRegistry)', () => {
         method: 'get_count',
       }),
     );
-    const endEvent = onSimulationEnd.mock.calls[0][0];
+    const endEvent = getTestItem(onSimulationEnd.mock.calls, 0)[0];
     expect(typeof endEvent.durationMs).toBe('number');
     expect(endEvent.durationMs).toBeGreaterThanOrEqual(0);
   });
