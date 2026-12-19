@@ -415,8 +415,8 @@ export class Sep6Client {
     const maxAttempts = options.maxAttempts ?? 30;
     validatePollOptions(pollIntervalMs, maxAttempts);
     const abortCtx = createManagedAbortContext({
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      signal: options.signal,
+      timeoutMs: options.timeoutMs,
     });
     let previousStatus: string | undefined;
     let cachedBaseUrl: string | undefined;
