@@ -94,14 +94,18 @@ async function queryFederationServer(
 ): Promise<FederationRecord> {
   const { fetchFn = fetch, signal, allowHttp = false } = options;
 
-  const toml = await fetchStellarToml(domain, { fetchFn, signal, allowHttp });
+  const toml = await fetchStellarToml(domain, {
+    fetchFn,
+    ...(signal !== undefined ? { signal } : {}),
+    allowHttp,
+  });
   const endpoint = validateFederationServerUrl(toml.FEDERATION_SERVER, allowHttp);
   endpoint.searchParams.set('q', query);
   endpoint.searchParams.set('type', type);
 
   let response: Response;
   try {
-    response = await fetchFn(endpoint.toString(), { signal });
+    response = await fetchFn(endpoint.toString(), signal !== undefined ? { signal } : undefined);
   } catch (error) {
     throw mapStellarError(error);
   }
