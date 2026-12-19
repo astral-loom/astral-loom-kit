@@ -17,6 +17,16 @@
         "default": "./dist/index.js"
       }
     },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      }
+    },
     "./react": {
       "import": {
         "types": "./dist/react/index.d.mts",

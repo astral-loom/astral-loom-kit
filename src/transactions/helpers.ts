@@ -8,7 +8,7 @@ import {
   Memo,
   StrKey,
 } from '@stellar/stellar-sdk';
-import { getNetwork, NetworkName } from '../network';
+import { getNetwork, CustomNetworkName } from '../network';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 import { xlmToStroops } from '../utils/amounts';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
@@ -124,7 +124,7 @@ export function applyPreconditions(
 export interface CommonTxParams {
   source: string;
   sourceSequence: string;
-  network: NetworkName;
+  network: CustomNetworkName;
   fee?: string;
   /** Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout. */
   timeout?: number;
@@ -428,7 +428,7 @@ export interface BuildAndSignTransactionParams {
   /** Wallet adapter used to sign the built transaction. */
   adapter: WalletAdapter;
   /** Target Stellar network for signing. */
-  network: NetworkName;
+  network: CustomNetworkName;
   /** Optional observability lifecycle hooks. */
   hooks?: StellarKitHooks;
 }

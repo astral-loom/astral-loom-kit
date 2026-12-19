@@ -1,15 +1,15 @@
-import type { NetworkName } from '../network/config';
+import type { CustomNetworkName } from '../network/config';
 import type { StellarKitError } from '../errors/mapper';
 
 export interface SimulationStartEvent {
-  network: NetworkName;
+  network: CustomNetworkName;
   contractId?: string;
   method?: string;
   timestamp: number;
 }
 
 export interface SimulationEndEvent {
-  network: NetworkName;
+  network: CustomNetworkName;
   status: 'success' | 'restore' | 'error';
   durationMs: number;
   minResourceFee?: string;
@@ -19,13 +19,13 @@ export interface SimulationEndEvent {
 }
 
 export interface TxSubmittedEvent {
-  network: NetworkName;
+  network: CustomNetworkName;
   hash: string;
   timestamp: number;
 }
 
 export interface TxConfirmedEvent {
-  network: NetworkName;
+  network: CustomNetworkName;
   hash: string;
   ledger?: number;
   durationMs: number;
@@ -33,7 +33,7 @@ export interface TxConfirmedEvent {
 }
 
 export interface ErrorHookEvent {
-  network?: NetworkName;
+  network?: CustomNetworkName;
   operation: string;
   error: StellarKitError;
   durationMs?: number;

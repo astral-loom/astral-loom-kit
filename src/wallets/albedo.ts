@@ -1,11 +1,11 @@
 import { Transaction } from '@stellar/stellar-sdk';
 import type { AlbedoIntent } from '@albedo-link/intent';
-import { NetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 import { WalletAdapter } from './adapters';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
-function toAlbedoNetwork(network: NetworkName): string {
+function toAlbedoNetwork(network: CustomNetworkName): string {
   const networkConfig = getNetwork(network);
   if (network === 'mainnet') return 'public';
   if (network === 'testnet') return 'testnet';
@@ -44,7 +44,7 @@ export class AlbedoAdapter implements WalletAdapter {
     return this.connectedPublicKey;
   }
 
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const albedoNetwork = toAlbedoNetwork(network);
       return await this.signingGuard.run(async () => {

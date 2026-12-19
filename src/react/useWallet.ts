@@ -123,6 +123,7 @@ export function useWallet(options: UseWalletOptions = {}): UseWalletResult {
     const attemptId = ++attemptIdRef.current;
 
     try {
+      walletManager.stopWatcher?.();
       await walletManager.disconnect();
       if (!mountedRef.current || attemptId !== attemptIdRef.current) {
         return;
