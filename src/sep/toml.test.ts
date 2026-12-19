@@ -125,7 +125,7 @@ describe('SEP-0001 stellar.toml resolver', () => {
     expect(result.VERSION).toBe('2.0.0');
     expect(fetchFn).toHaveBeenCalledWith(
       'http://localhost:8000/.well-known/stellar.toml',
-      undefined,
+      { signal: null },
     );
   });
 
