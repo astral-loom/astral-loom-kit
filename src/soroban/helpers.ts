@@ -162,16 +162,16 @@ export async function simulateContractCall<T = unknown>(
   params: SimulateContractParams,
 ): Promise<SimulateContractResult<T>> {
   const abortCtx = createManagedAbortContext({
-    signal: params.signal,
-    timeoutMs: params.timeoutMs,
+    ...(params.signal !== undefined ? { signal: params.signal } : {}),
+    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
   });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
   if (hooks?.onSimulationStart) {
     invokeHookSafely(hooks.onSimulationStart, {
       network: params.network,
-      contractId: params.contractId,
-      method: params.method,
+      ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
+      ...(params.method !== undefined ? { method: params.method } : {}),
       timestamp: startTime,
     });
   }
@@ -191,8 +191,8 @@ export async function simulateContractCall<T = unknown>(
           status: 'restore',
           durationMs: Date.now() - startTime,
           minResourceFee: simResponse.minResourceFee,
-          contractId: params.contractId,
-          method: params.method,
+          ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
+          ...(params.method !== undefined ? { method: params.method } : {}),
         });
       }
       return {
@@ -210,15 +210,15 @@ export async function simulateContractCall<T = unknown>(
         status: 'success',
         durationMs: Date.now() - startTime,
         minResourceFee: simResponse.minResourceFee,
-        contractId: params.contractId,
-        method: params.method,
+        ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
+        ...(params.method !== undefined ? { method: params.method } : {}),
       });
     }
     return {
       status: 'success',
       minResourceFee: simResponse.minResourceFee,
-      retval,
-      decodedResult: retval ? scValToJs<T>(retval) : undefined,
+      ...(retval !== undefined ? { retval } : {}),
+      ...(retval !== undefined ? { decodedResult: scValToJs<T>(retval) } : {}),
       simulation: simResponse,
     };
   } catch (error) {
@@ -281,7 +281,7 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
     const tx = buildInvokeContractTx({
       contractId: params.contractId,
       method: params.method,
-      args: params.args,
+      ...(params.args !== undefined ? { args: params.args } : {}),
       source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
       sourceSequence: '0',
       network: params.network,
@@ -290,11 +290,11 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
     const sim = await simulateContractCall<T>({
       transaction: tx,
       network: params.network,
-      rpcUrl: params.rpcUrl,
-      server: params.server,
-      signal: params.signal,
-      timeoutMs: params.timeoutMs,
-      hooks: params.hooks,
+      ...(params.rpcUrl !== undefined ? { rpcUrl: params.rpcUrl } : {}),
+      ...(params.server !== undefined ? { server: params.server } : {}),
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
       contractId: params.contractId,
       method: params.method,
     });
@@ -341,9 +341,9 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
       transaction: unsignedTx,
       network: params.network,
       server,
-      signal: params.signal,
-      timeoutMs: params.timeoutMs,
-      hooks: params.hooks,
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
       contractId: params.contractId,
       method: params.method,
     });
@@ -451,8 +451,8 @@ export async function submitAndPollTx<T = unknown>(
           hash: sendResp.hash,
           status: 'SUCCESS',
           ledger: statusResp.ledger,
-          returnValue,
-          decodedResult: returnValue ? scValToJs<T>(returnValue) : undefined,
+          ...(returnValue !== undefined ? { returnValue } : {}),
+          ...(returnValue !== undefined ? { decodedResult: scValToJs<T>(returnValue) } : {}),
           response: statusResp,
         };
       }
@@ -483,7 +483,7 @@ export async function submitAndPollTx<T = unknown>(
         operation: 'submitAndPollTx',
         error: mapped,
         durationMs: Date.now() - startTime,
-        hash: submittedHash,
+        ...(submittedHash !== undefined ? { hash: submittedHash } : {}),
       });
     }
     throw mapped;
