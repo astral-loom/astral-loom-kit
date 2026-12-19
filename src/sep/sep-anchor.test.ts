@@ -68,10 +68,9 @@ describe('stellar.toml discovery', () => {
     const fetchMock = mockFetch(textResponse(TOML_TEXT));
     const toml = await fetchStellarToml('anchor.example', { fetchFn: asFetch(fetchMock) });
     expect(toml.DIRECT_PAYMENT_SERVER).toBe('https://anchor.example/sep31');
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://anchor.example/.well-known/stellar.toml',
-      { signal: null },
-    );
+    expect(fetchMock).toHaveBeenCalledWith('https://anchor.example/.well-known/stellar.toml', {
+      signal: null,
+    });
 
     await expect(
       fetchStellarToml('http://anchor.example', { fetchFn: asFetch(fetchMock) }),
