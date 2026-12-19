@@ -2,6 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
 
 describe('mapStellarError', () => {
+  it('does not automatically retry a cancelled request', () => {
+    const error = new StellarKitError(StellarErrorCode.ABORTED, 'Cancelled');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Start a new request');
+  });
+
+  it('asks the caller to fix invalid input before retrying', () => {
+    const error = new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Invalid timeout');
+    expect(error.isRetryable).toBe(false);
+    expect(error.suggestedAction).toContain('Correct the input parameters');
+  });
+
   it('returns a StellarKitError instance that extends Error', () => {
     const mapped = mapStellarError(new Error('Something went wrong'));
     expect(mapped).toBeInstanceOf(Error);
@@ -126,6 +138,32 @@ describe('mapStellarError', () => {
 
     const rejectedSig = mapStellarError(new Error('User rejected signature request'));
     expect(rejectedSig.code).toBe(StellarErrorCode.USER_REJECTED);
+  });
+
+  it('safely handles null-prototype, circular, throwing-getter, Symbol, and BigInt inputs', () => {
+    const nullProto = Object.assign(Object.create(null), { message: 'Null proto error' });
+    expect(mapStellarError(nullProto)).toBeInstanceOf(StellarKitError);
+    expect(mapStellarError(nullProto).message).toBe('Null proto error');
+
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    circular.response = circular;
+    const mappedCircular = mapStellarError(circular);
+    expect(mappedCircular).toBeInstanceOf(StellarKitError);
+    expect(mappedCircular.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
+    expect(mappedCircular.message).toBe('An unknown error occurred.');
+
+    const throwingGetter = {
+      get message() {
+        throw new Error('getter failed');
+      },
+    };
+    const mappedGetter = mapStellarError(throwingGetter);
+    expect(mappedGetter).toBeInstanceOf(StellarKitError);
+    expect(mappedGetter.message).toBe('An unknown error occurred.');
+
+    expect(mapStellarError(Symbol('sym')).message).toBe('Symbol(sym)');
+    expect(mapStellarError(42n).message).toBe('42');
   });
 
   it('populates isRetryable, suggestedAction, and preserves Horizon resultCodes', () => {
