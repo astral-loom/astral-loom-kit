@@ -108,14 +108,14 @@ export function useContractEvents(options: UseContractEventsOptions): UseContrac
 
     const subscription = subscribeContractEvents({
       network,
-      contractIds: options.contractIds,
-      filters: options.filters,
-      startLedger,
-      cursor,
-      limit,
-      pollIntervalMs,
-      rpcUrl,
-      server,
+      ...(options.contractIds !== undefined ? { contractIds: options.contractIds } : {}),
+      ...(options.filters !== undefined ? { filters: options.filters } : {}),
+      ...(startLedger !== undefined ? { startLedger } : {}),
+      ...(cursor !== undefined ? { cursor } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+      ...(rpcUrl !== undefined ? { rpcUrl } : {}),
+      ...(server !== undefined ? { server } : {}),
       onEvent: (event) => {
         if (!isCurrent()) {
           return;
