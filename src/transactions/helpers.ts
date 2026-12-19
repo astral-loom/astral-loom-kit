@@ -10,7 +10,7 @@ import {
 } from '@stellar/stellar-sdk';
 import { getNetwork, CustomNetworkName } from '../network';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
-import { xlmToStroops } from '../utils/amounts';
+import { stroopsToXlm, xlmToStroops } from '../utils/amounts';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
 
@@ -417,6 +417,106 @@ export function buildPathPayment(params: BuildPathPaymentParams): Transaction {
     );
 
     return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface BuildPathPaymentStrictSendParams extends CommonTxParams {
+  sendAssetCode: string;
+  sendAssetIssuer?: string;
+  sendAmount: string;
+  destination: string;
+  destAssetCode: string;
+  destAssetIssuer?: string;
+  destMin: string;
+  path?: Asset[];
+}
+
+/**
+ * Builds a path payment transaction that sends an exact source amount and
+ * requires at least `destMin` of the destination asset.
+ */
+export function buildPathPaymentStrictSend(params: BuildPathPaymentStrictSendParams): Transaction {
+  try {
+    const {
+      source,
+      sourceSequence,
+      sendAssetCode,
+      sendAssetIssuer,
+      sendAmount,
+      destination,
+      destAssetCode,
+      destAssetIssuer,
+      destMin,
+      path,
+      network,
+      fee,
+      timeout,
+      memo,
+    } = params;
+
+    if (xlmToStroops(sendAmount) <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'sendAmount must be positive.');
+    }
+    if (xlmToStroops(destMin) <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'destMin must be positive.');
+    }
+
+    const networkConfig = getNetwork(network);
+    const sendAsset = resolveAsset(sendAssetCode, sendAssetIssuer);
+    const destAsset = resolveAsset(destAssetCode, destAssetIssuer);
+    const account = new Account(source, sourceSequence);
+
+    const builder = new TransactionBuilder(account, {
+      fee: fee || BASE_FEE,
+      networkPassphrase: networkConfig.networkPassphrase,
+    }).addOperation(
+      Operation.pathPaymentStrictSend({
+        sendAsset,
+        sendAmount,
+        destination,
+        destAsset,
+        destMin,
+        path: path || [],
+      }),
+    );
+
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+/**
+ * Calculates a BigInt-exact slippage boundary for a quoted 7-decimal amount.
+ * `min` floors the result; `max` rounds up.
+ */
+export function calculateSlippageBound(
+  quotedAmount: string,
+  slippageBps: number,
+  mode: 'min' | 'max',
+): string {
+  try {
+    if (mode !== 'min' && mode !== 'max') {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'mode must be "min" or "max".');
+    }
+    if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10000) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'slippageBps must be an integer from 0 to 10000.',
+      );
+    }
+    const quotedStroops = xlmToStroops(quotedAmount);
+    if (quotedStroops <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'quotedAmount must be positive.');
+    }
+    const denominator = 10000n;
+    const bps = BigInt(slippageBps);
+    const numerator = quotedStroops * (mode === 'min' ? denominator - bps : denominator + bps);
+    const bound =
+      mode === 'min' ? numerator / denominator : (numerator + denominator - 1n) / denominator;
+    return stroopsToXlm(bound);
   } catch (error) {
     throw mapStellarError(error);
   }
