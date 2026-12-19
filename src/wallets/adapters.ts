@@ -1,157 +1,118 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import * as freighterIntent from '@stellar/freighter-api';
-const freighter =
-  (freighterIntent as unknown as { default: typeof freighterIntent }).default || freighterIntent;
-const { isConnected, requestAccess, getAddress, signTransaction } = freighter;
-import { NetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
+import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 /**
  * Interface for Wallet Adapters.
- * Implement this interface to add support for new wallets (e.g., Albedo, xBull).
- *
- * @example
- * ```ts
- * import type { WalletAdapter } from 'astral-loom-kit';
- *
- * const wallet: WalletAdapter = new MyWalletAdapter();
- * const publicKey = await wallet.connect();
- * ```
+ * Implement this interface to add support for new wallets (e.g., Freighter, Albedo, xBull).
  */
 export interface WalletAdapter {
-  /**
-   * Connects to the wallet and returns the public key.
-   *
-   * @returns The connected account public key.
-   */
+  /** Connects to the wallet and returns the public key */
   connect(): Promise<string>;
-  /** Gets the public key if already connected. */
+  /** Gets the public key if already connected */
   getPublicKey(): Promise<string | null>;
-  /**
-   * Signs a transaction.
-   *
-   * @param transaction - Transaction to sign.
-   * @param network - Network used for the signature.
-   * @returns The signed transaction XDR.
-   */
-  signTransaction(transaction: Transaction, network: NetworkName): Promise<string>;
-  /** Checks if the wallet is connected. */
+  /** Signs a transaction */
+  signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string>;
+  /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
+  /** Optional hook to clear local adapter session state */
+  disconnect?(): Promise<void> | void;
 }
 
-/**
- * Wallet adapter for the Freighter browser wallet.
- *
- * @example
- * ```ts
- * import { FreighterAdapter } from 'astral-loom-kit';
- *
- * const wallet = new FreighterAdapter();
- * const publicKey = await wallet.connect();
- * console.log(publicKey);
- * ```
- */
+type FreighterError = string | { code?: number; message?: string };
+
+interface FreighterModule {
+  isConnected: () => Promise<{ isConnected: boolean; error?: FreighterError }>;
+  isAllowed?: () => Promise<{ isAllowed: boolean; error?: FreighterError }>;
+  requestAccess: () => Promise<{ address: string; error?: FreighterError }>;
+  getAddress: () => Promise<{ address: string; error?: FreighterError }>;
+  signTransaction: (
+    xdr: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ) => Promise<{ signedTxXdr: string; signerAddress?: string; error?: FreighterError }>;
+}
+
+function extractFreighterError(error: FreighterError): string {
+  if (typeof error === 'string') {
+    return error;
+  }
+  if (error && typeof error.message === 'string' && error.message) {
+    return error.message;
+  }
+  return 'Freighter wallet request failed.';
+}
+
 export class FreighterAdapter implements WalletAdapter {
-  /**
-   * Connect to Freighter and return the active public key.
-   *
-   * @returns The connected account public key.
-   * @throws {MappedError} A mapped error when Freighter is unavailable or rejects access.
-   *
-   * @example
-   * ```ts
-   * import { FreighterAdapter } from 'astral-loom-kit';
-   *
-   * const wallet = new FreighterAdapter();
-   * const publicKey = await wallet.connect();
-   * ```
-   */
+  private readonly signingGuard: SigningGuard;
+
+  constructor(options: WalletAdapterOptions = {}) {
+    this.signingGuard = new SigningGuard(options);
+  }
+
+  private async getFreighter(): Promise<FreighterModule> {
+    const mod = await import('@stellar/freighter-api');
+    return ((mod as unknown as { default?: FreighterModule }).default ||
+      (mod as unknown as FreighterModule)) as FreighterModule;
+  }
+
   async connect(): Promise<string> {
     try {
       const connected = await this.isConnected();
       if (!connected) {
         throw new Error('Freighter is not installed or not available.');
       }
-      const response = await requestAccess();
-      if (response.error) throw new Error(response.error as string);
+      const freighter = await this.getFreighter();
+      const response = await freighter.requestAccess();
+      if (response.error) {
+        throw new Error(extractFreighterError(response.error));
+      }
+      if (!response.address) {
+        throw new Error('Freighter did not return a public key.');
+      }
       return response.address;
     } catch (error) {
       throw mapStellarError(error);
     }
   }
 
-  /**
-   * Read the public key if Freighter is already connected.
-   *
-   * @returns The public key, or `null` when Freighter is unavailable or locked.
-   *
-   * @example
-   * ```ts
-   * import { FreighterAdapter } from 'astral-loom-kit';
-   *
-   * const wallet = new FreighterAdapter();
-   * const publicKey = await wallet.getPublicKey();
-   * ```
-   */
   async getPublicKey(): Promise<string | null> {
     try {
       const connected = await this.isConnected();
       if (!connected) return null;
-      const response = await getAddress();
-      if (response.error) return null;
+      const freighter = await this.getFreighter();
+      const response = await freighter.getAddress();
+      if (response.error || !response.address) return null;
       return response.address;
     } catch {
       return null;
     }
   }
 
-  /**
-   * Ask Freighter to sign a transaction.
-   *
-   * @param transaction - Transaction to sign.
-   * @param network - Network passphrase to sign with.
-   * @returns The signed transaction XDR.
-   * @throws {MappedError} A mapped error when signing fails.
-   *
-   * @example
-   * ```ts
-   * import { FreighterAdapter } from 'astral-loom-kit';
-   *
-   * const wallet = new FreighterAdapter();
-   * const signedXdr = await wallet.signTransaction(transaction, 'testnet');
-   * ```
-   */
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
-      const response = await signTransaction(transaction.toXDR(), {
-        networkPassphrase: networkConfig.networkPassphrase,
+      return await this.signingGuard.run(async () => {
+        const freighter = await this.getFreighter();
+        const response = await freighter.signTransaction(transaction.toXDR(), {
+          networkPassphrase: networkConfig.networkPassphrase,
+        });
+        if (response.error) {
+          throw new Error(extractFreighterError(response.error));
+        }
+        return response.signedTxXdr;
       });
-      if (response.error) throw new Error(response.error as string);
-      return response.signedTxXdr;
     } catch (error) {
       throw mapStellarError(error);
     }
   }
 
-  /**
-   * Check whether Freighter is installed and available.
-   *
-   * @returns `true` when Freighter reports a connection.
-   *
-   * @example
-   * ```ts
-   * import { FreighterAdapter } from 'astral-loom-kit';
-   *
-   * const wallet = new FreighterAdapter();
-   * console.log(await wallet.isConnected());
-   * ```
-   */
   async isConnected(): Promise<boolean> {
     try {
-      const response = await isConnected();
+      const freighter = await this.getFreighter();
+      const response = await freighter.isConnected();
       if (response.error) return false;
-      return response.isConnected;
+      return Boolean(response.isConnected);
     } catch {
       return false;
     }

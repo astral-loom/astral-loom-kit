@@ -1,266 +1,282 @@
-import { TransactionBuilder, Asset, Operation, Account, BASE_FEE } from '@stellar/stellar-sdk';
-import { getNetwork, NetworkName } from '../network';
-import { mapStellarError } from '../errors';
+import {
+  TransactionBuilder,
+  Transaction,
+  Asset,
+  Operation,
+  Account,
+  BASE_FEE,
+  Memo,
+  StrKey,
+} from '@stellar/stellar-sdk';
+import { getNetwork, CustomNetworkName } from '../network';
+import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
+import { xlmToStroops } from '../utils/amounts';
+import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
+import type { WalletAdapter } from '../wallets/adapters';
 
-/**
- * Parameters for building a single Stellar payment transaction.
- *
- * @example
- * ```ts
- * import type { BuildPaymentParams } from 'astral-loom-kit';
- *
- * const params: BuildPaymentParams = {
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
- *   assetCode: 'XLM',
- *   amount: '10',
- *   network: 'testnet',
- * };
- * ```
- */
-export interface BuildPaymentParams {
-  /** Source account public key (G...). */
-  source: string;
-  /** Current sequence number of the source account as a string. */
-  sourceSequence: string;
-  /** Destination account public key (G...). */
-  destination: string;
-  /** Asset code, for example `XLM` or `USDC`. */
-  assetCode: string;
-  /** Asset issuer public key. Omit for native XLM. */
-  assetIssuer?: string;
-  /** Amount to send as a decimal string. */
-  amount: string;
-  /** Target Stellar network name. */
-  network: NetworkName;
-  /** Optional transaction fee in stroops. Defaults to the network base fee. */
-  fee?: string;
+/** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
+export const DEFAULT_TX_TIMEOUT = 180;
+
+/** Maximum number of operations Stellar allows in a single transaction. */
+export const MAX_OPERATIONS_PER_TX = 100;
+
+function resolveAsset(assetCode: string, assetIssuer?: string): Asset {
+  const normalized = assetCode.trim();
+  if (
+    (normalized.toUpperCase() === 'XLM' || normalized.toLowerCase() === 'native') &&
+    !assetIssuer
+  ) {
+    return Asset.native();
+  }
+  if (!assetIssuer) {
+    throw new Error(`Asset issuer is required for non-native asset "${assetCode}".`);
+  }
+  return new Asset(normalized, assetIssuer);
 }
 
-/**
- * Builds an unsigned Stellar payment transaction.
- *
- * @param params - Payment parameters.
- * @returns An unsigned Stellar transaction with one payment operation.
- * @throws {MappedError} A mapped Stellar error when the transaction cannot be built.
- *
- * @example
- * ```ts
- * import { buildPayment } from 'astral-loom-kit';
- *
- * const tx = buildPayment({
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
- *   assetCode: 'XLM',
- *   amount: '10',
- *   network: 'testnet',
- * });
- * console.log(tx.operations[0].type);
- * ```
- */
-export function buildPayment(params: BuildPaymentParams) {
+function applyTimeoutAndMemo(
+  builder: TransactionBuilder,
+  timeout?: number,
+  memo?: Memo,
+  preconditions?: TransactionPreconditionsInput,
+): Transaction {
+  if (memo) {
+    builder.addMemo(memo);
+  }
+  return applyPreconditions(builder, preconditions, timeout).build();
+}
+
+export interface TransactionPreconditionsInput {
+  ledgerBounds?: { minLedger: number; maxLedger: number };
+  minAccountSequence?: string;
+  minAccountSequenceAge?: number | bigint;
+  minAccountSequenceLedgerGap?: number;
+  extraSigners?: string[];
+}
+
+/** Apply CAP-21 constraints while preserving the existing 180-second timeout default. */
+export function applyPreconditions(
+  builder: TransactionBuilder,
+  preconditions?: TransactionPreconditionsInput,
+  timeout?: number,
+): TransactionBuilder {
   try {
-    const { source, sourceSequence, destination, assetCode, assetIssuer, amount, network, fee } =
-      params;
-    const networkConfig = getNetwork(network);
-
-    const asset =
-      assetCode.toUpperCase() === 'XLM' && !assetIssuer
-        ? Asset.native()
-        : new Asset(assetCode, assetIssuer!);
-
-    const account = new Account(source, sourceSequence);
-
-    const transaction = new TransactionBuilder(account, {
-      fee: fee || BASE_FEE,
-      networkPassphrase: networkConfig.networkPassphrase,
-    })
-      .addOperation(
-        Operation.payment({
-          destination,
-          asset,
-          amount,
-        }),
+    const invalid = (message: string): never => {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, message);
+    };
+    const uint32 = (value: number, label: string): void => {
+      if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff)
+        invalid(`${label} must be a non-negative uint32.`);
+    };
+    const p = preconditions;
+    if (p?.ledgerBounds !== undefined) {
+      const { minLedger, maxLedger } = p.ledgerBounds;
+      uint32(minLedger, 'minLedger');
+      uint32(maxLedger, 'maxLedger');
+      // Stellar reserves maxLedger=0 for an unbounded upper ledger.
+      if (maxLedger !== 0 && minLedger > maxLedger) invalid('minLedger must not exceed maxLedger.');
+    }
+    if (
+      p?.minAccountSequence !== undefined &&
+      (typeof p.minAccountSequence !== 'string' ||
+        !/^\d+$/.test(p.minAccountSequence) ||
+        BigInt(p.minAccountSequence) > (1n << 63n) - 1n)
+    )
+      invalid('minAccountSequence must be a non-negative int64 decimal string.');
+    if (p?.minAccountSequenceAge !== undefined) {
+      const age = p.minAccountSequenceAge;
+      if (
+        (typeof age !== 'number' && typeof age !== 'bigint') ||
+        (typeof age === 'number' && !Number.isSafeInteger(age)) ||
+        age < 0 ||
+        BigInt(age) > (1n << 64n) - 1n
       )
-      .setTimeout(0) // Good default for building without immediate submission
-      .build();
-
-    return transaction;
+        invalid('minAccountSequenceAge must be a non-negative uint64 bigint or safe integer.');
+    }
+    if (p?.minAccountSequenceLedgerGap !== undefined)
+      uint32(p.minAccountSequenceLedgerGap, 'minAccountSequenceLedgerGap');
+    if (p?.extraSigners !== undefined) {
+      if (
+        !Array.isArray(p.extraSigners) ||
+        p.extraSigners.length > 2 ||
+        new Set(p.extraSigners).size !== p.extraSigners.length
+      )
+        invalid('extraSigners must contain at most two distinct signer keys.');
+      for (const signer of p.extraSigners) {
+        if (!StrKey.isValidEd25519PublicKey(signer) && !StrKey.isValidSignedPayload(signer))
+          invalid('extraSigners must be valid G... or P... signer keys.');
+      }
+    }
+    if (p?.ledgerBounds)
+      builder.setLedgerbounds(p.ledgerBounds.minLedger, p.ledgerBounds.maxLedger);
+    if (p?.minAccountSequence !== undefined) builder.setMinAccountSequence(p.minAccountSequence);
+    if (p?.minAccountSequenceAge !== undefined)
+      builder.setMinAccountSequenceAge(BigInt(p.minAccountSequenceAge));
+    if (p?.minAccountSequenceLedgerGap !== undefined)
+      builder.setMinAccountSequenceLedgerGap(p.minAccountSequenceLedgerGap);
+    if (p?.extraSigners !== undefined) builder.setExtraSigners([...p.extraSigners]);
+    return builder.setTimeout(timeout ?? DEFAULT_TX_TIMEOUT);
   } catch (error) {
     throw mapStellarError(error);
   }
 }
 
-/**
- * Parameters for building a Stellar trustline transaction.
- *
- * @example
- * ```ts
- * import type { BuildTrustlineParams } from 'astral-loom-kit';
- *
- * const params: BuildTrustlineParams = {
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   assetCode: 'USDC',
- *   assetIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   network: 'testnet',
- * };
- * ```
- */
-export interface BuildTrustlineParams {
-  /** Source account public key (G...). */
+export interface CommonTxParams {
   source: string;
-  /** Current sequence number of the source account as a string. */
   sourceSequence: string;
-  /** Asset code for the trustline. */
-  assetCode: string;
-  /** Asset issuer public key. */
-  assetIssuer: string;
-  /** Optional trustline limit as a decimal string. */
-  limit?: string;
-  /** Target Stellar network name. */
-  network: NetworkName;
-  /** Optional transaction fee in stroops. Defaults to the network base fee. */
+  network: CustomNetworkName;
   fee?: string;
+  /** Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout. */
+  timeout?: number;
+  /** Optional Stellar transaction memo. */
+  memo?: Memo;
+  /** Optional CAP-21 transaction preconditions. */
+  preconditions?: TransactionPreconditionsInput;
+}
+
+export interface BuildPaymentParams extends CommonTxParams {
+  destination: string;
+  assetCode: string;
+  assetIssuer?: string;
+  amount: string;
+}
+
+export function buildPayment(params: BuildPaymentParams): Transaction {
+  try {
+    const {
+      source,
+      sourceSequence,
+      destination,
+      assetCode,
+      assetIssuer,
+      amount,
+      network,
+      fee,
+      timeout,
+      memo,
+    } = params;
+    const networkConfig = getNetwork(network);
+    const asset = resolveAsset(assetCode, assetIssuer);
+    const account = new Account(source, sourceSequence);
+
+    const builder = new TransactionBuilder(account, {
+      fee: fee || BASE_FEE,
+      networkPassphrase: networkConfig.networkPassphrase,
+    }).addOperation(
+      Operation.payment({
+        destination,
+        asset,
+        amount,
+      }),
+    );
+
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface BuildCreateAccountParams extends CommonTxParams {
+  destination: string;
+  startingBalance: string;
 }
 
 /**
- * Builds an unsigned Stellar change-trust transaction.
- *
- * @param params - Trustline parameters.
- * @returns An unsigned Stellar transaction with one changeTrust operation.
- * @throws {MappedError} A mapped Stellar error when the transaction cannot be built.
- *
- * @example
- * ```ts
- * import { buildTrustline } from 'astral-loom-kit';
- *
- * const tx = buildTrustline({
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   assetCode: 'USDC',
- *   assetIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   network: 'testnet',
- * });
- * console.log(tx.operations[0].type);
- * ```
+ * Builds a transaction containing a `createAccount` operation to fund and initialize
+ * a new Stellar account on the ledger.
  */
-export function buildTrustline(params: BuildTrustlineParams) {
+export function buildCreateAccount(params: BuildCreateAccountParams): Transaction {
   try {
-    const { source, sourceSequence, assetCode, assetIssuer, limit, network, fee } = params;
+    const { source, sourceSequence, destination, startingBalance, network, fee, timeout, memo } =
+      params;
+    const networkConfig = getNetwork(network);
+    const account = new Account(source, sourceSequence);
+
+    const builder = new TransactionBuilder(account, {
+      fee: fee || BASE_FEE,
+      networkPassphrase: networkConfig.networkPassphrase,
+    }).addOperation(
+      Operation.createAccount({
+        destination,
+        startingBalance,
+      }),
+    );
+
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface BuildTrustlineParams extends CommonTxParams {
+  assetCode: string;
+  assetIssuer: string;
+  limit?: string;
+}
+
+export function buildTrustline(params: BuildTrustlineParams): Transaction {
+  try {
+    const { source, sourceSequence, assetCode, assetIssuer, limit, network, fee, timeout, memo } =
+      params;
     const networkConfig = getNetwork(network);
 
     const asset = new Asset(assetCode, assetIssuer);
     const account = new Account(source, sourceSequence);
 
-    const transaction = new TransactionBuilder(account, {
+    const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
       networkPassphrase: networkConfig.networkPassphrase,
-    })
-      .addOperation(
-        Operation.changeTrust({
-          asset,
-          limit,
-        }),
-      )
-      .setTimeout(0)
-      .build();
+    }).addOperation(
+      Operation.changeTrust({
+        asset,
+        limit,
+      }),
+    );
 
-    return transaction;
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
 }
 
-/**
- * A destination and amount pair used in a batch payment.
- *
- * @example
- * ```ts
- * import type { BatchPaymentDestination } from 'astral-loom-kit';
- *
- * const destination: BatchPaymentDestination = {
- *   destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
- *   amount: '5',
- * };
- * ```
- */
 export interface BatchPaymentDestination {
-  /** Destination account public key (G...). */
   destination: string;
-  /** Amount to send to this destination as a decimal string. */
   amount: string;
 }
 
-/**
- * Parameters for building a batch payment transaction.
- *
- * @example
- * ```ts
- * import type { BuildBatchPaymentParams } from 'astral-loom-kit';
- *
- * const params: BuildBatchPaymentParams = {
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   assetCode: 'XLM',
- *   destinations: [{ destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R', amount: '5' }],
- *   network: 'testnet',
- * };
- * ```
- */
-export interface BuildBatchPaymentParams {
-  /** Source account public key (G...). */
-  source: string;
-  /** Current sequence number of the source account as a string. */
-  sourceSequence: string;
-  /** Asset code, for example `XLM` or `USDC`. */
+export interface BuildBatchPaymentParams extends CommonTxParams {
   assetCode: string;
-  /** Asset issuer public key. Omit for native XLM. */
   assetIssuer?: string;
-  /** Destinations and amounts to include in the transaction. */
   destinations: BatchPaymentDestination[];
-  /** Target Stellar network name. */
-  network: NetworkName;
-  /** Optional transaction fee in stroops. Defaults to the network base fee. */
-  fee?: string;
 }
 
-/**
- * Builds an unsigned Stellar transaction with one payment per destination.
- *
- * @param params - Batch payment parameters.
- * @returns An unsigned Stellar transaction with multiple payment operations.
- * @throws {MappedError} A mapped Stellar error when the transaction cannot be built.
- *
- * @example
- * ```ts
- * import { buildBatchPayment } from 'astral-loom-kit';
- *
- * const tx = buildBatchPayment({
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   assetCode: 'XLM',
- *   destinations: [
- *     { destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R', amount: '5' },
- *   ],
- *   network: 'testnet',
- * });
- * console.log(tx.operations.length);
- * ```
- */
-export function buildBatchPayment(params: BuildBatchPaymentParams) {
+export function buildBatchPayment(params: BuildBatchPaymentParams): Transaction {
   try {
-    const { source, sourceSequence, assetCode, assetIssuer, destinations, network, fee } = params;
+    const {
+      source,
+      sourceSequence,
+      assetCode,
+      assetIssuer,
+      destinations,
+      network,
+      fee,
+      timeout,
+      memo,
+    } = params;
+
+    if (!Array.isArray(destinations) || destinations.length === 0) {
+      throw new Error('Batch payment requires at least one destination.');
+    }
+    if (destinations.length > MAX_OPERATIONS_PER_TX) {
+      throw new Error(
+        `Batch payment supports at most ${MAX_OPERATIONS_PER_TX} destinations per transaction (received ${destinations.length}).`,
+      );
+    }
+
     const networkConfig = getNetwork(network);
-
-    const asset =
-      assetCode.toUpperCase() === 'XLM' && !assetIssuer
-        ? Asset.native()
-        : new Asset(assetCode, assetIssuer!);
-
+    const asset = resolveAsset(assetCode, assetIssuer);
     const account = new Account(source, sourceSequence);
+
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
       networkPassphrase: networkConfig.networkPassphrase,
@@ -276,83 +292,93 @@ export function buildBatchPayment(params: BuildBatchPaymentParams) {
       );
     }
 
-    return builder.setTimeout(0).build();
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
 }
 
-/**
- * Parameters for building a strict-receive path payment transaction.
- *
- * @example
- * ```ts
- * import type { BuildPathPaymentParams } from 'astral-loom-kit';
- *
- * const params: BuildPathPaymentParams = {
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   sendAssetCode: 'XLM',
- *   sendMax: '10',
- *   destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
- *   destAssetCode: 'XLM',
- *   destAmount: '10',
- *   network: 'testnet',
- * };
- * ```
- */
-export interface BuildPathPaymentParams {
-  /** Source account public key (G...). */
-  source: string;
-  /** Current sequence number of the source account as a string. */
-  sourceSequence: string;
-  /** Asset code sent by the source account. */
-  sendAssetCode: string;
-  /** Issuer of the sent asset. Omit for native XLM. */
-  sendAssetIssuer?: string;
-  /** Maximum amount of the sent asset to spend. */
-  sendMax: string;
-  /** Destination account public key (G...). */
-  destination: string;
-  /** Asset code to deliver to the destination. */
-  destAssetCode: string;
-  /** Issuer of the delivered asset. Omit for native XLM. */
-  destAssetIssuer?: string;
-  /** Exact amount of the destination asset to deliver. */
-  destAmount: string;
-  /** Optional intermediate assets for the conversion path. */
-  path?: Asset[];
-  /** Target Stellar network name. */
-  network: NetworkName;
-  /** Optional transaction fee in stroops. Defaults to the network base fee. */
-  fee?: string;
+export interface BuildBatchPaymentChunkedParams extends BuildBatchPaymentParams {
+  /** Operations per transaction, from 1 to 100. Defaults to 100. */
+  chunkSize?: number;
 }
 
-/**
- * Builds an unsigned Stellar strict-receive path payment transaction.
- *
- * @param params - Path payment parameters.
- * @returns An unsigned Stellar transaction with one pathPaymentStrictReceive operation.
- * @throws {MappedError} A mapped Stellar error when the transaction cannot be built.
- *
- * @example
- * ```ts
- * import { buildPathPayment } from 'astral-loom-kit';
- *
- * const tx = buildPathPayment({
- *   source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
- *   sourceSequence: '100',
- *   sendAssetCode: 'XLM',
- *   sendMax: '10',
- *   destination: 'GDJTCF62UUYSAFAVIXHPRBR4AUZV6NYJR75INVDXLLRZLZQ62S44443R',
- *   destAssetCode: 'XLM',
- *   destAmount: '10',
- *   network: 'testnet',
- * });
- * console.log(tx.operations[0].type);
- * ```
- */
-export function buildPathPayment(params: BuildPathPaymentParams) {
+export interface ChunkedBatchPayment {
+  transactions: Transaction[];
+  totalOperations: number;
+  totalAmountStroops: bigint;
+}
+
+/** Build sequential chunks without submitting; sourceSequence is the current on-chain value. */
+export function buildBatchPaymentChunked(
+  params: BuildBatchPaymentChunkedParams,
+): ChunkedBatchPayment {
+  try {
+    const chunkSize = params.chunkSize ?? MAX_OPERATIONS_PER_TX;
+    if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > MAX_OPERATIONS_PER_TX)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'chunkSize must be an integer from 1 to 100.',
+      );
+    if (!Array.isArray(params.destinations) || params.destinations.length === 0)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Chunked batch payment requires at least one destination.',
+      );
+    if (typeof params.sourceSequence !== 'string' || !/^\d+$/.test(params.sourceSequence))
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'sourceSequence must be a non-negative decimal string.',
+      );
+    const sequence = BigInt(params.sourceSequence);
+    const count = Math.ceil(params.destinations.length / chunkSize);
+    if (sequence + BigInt(count) > (1n << 63n) - 1n)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Chunked transaction sequence exceeds int64.',
+      );
+    let totalAmountStroops = 0n;
+    for (const destination of params.destinations) {
+      const amount = xlmToStroops(destination.amount);
+      if (amount <= 0n)
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'Payment amounts must be positive.',
+        );
+      totalAmountStroops += amount;
+    }
+    const transactions: Transaction[] = [];
+    for (
+      let offset = 0, index = 0;
+      offset < params.destinations.length;
+      offset += chunkSize, index++
+    ) {
+      transactions.push(
+        buildBatchPayment({
+          ...params,
+          sourceSequence: (sequence + BigInt(index)).toString(),
+          destinations: params.destinations.slice(offset, offset + chunkSize),
+        }),
+      );
+    }
+    return { transactions, totalOperations: params.destinations.length, totalAmountStroops };
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface BuildPathPaymentParams extends CommonTxParams {
+  sendAssetCode: string;
+  sendAssetIssuer?: string;
+  sendMax: string;
+  destination: string;
+  destAssetCode: string;
+  destAssetIssuer?: string;
+  destAmount: string;
+  path?: Asset[];
+}
+
+export function buildPathPayment(params: BuildPathPaymentParams): Transaction {
   try {
     const {
       source,
@@ -367,41 +393,77 @@ export function buildPathPayment(params: BuildPathPaymentParams) {
       path,
       network,
       fee,
+      timeout,
+      memo,
     } = params;
 
     const networkConfig = getNetwork(network);
-
-    const sendAsset =
-      sendAssetCode.toUpperCase() === 'XLM' && !sendAssetIssuer
-        ? Asset.native()
-        : new Asset(sendAssetCode, sendAssetIssuer!);
-
-    const destAsset =
-      destAssetCode.toUpperCase() === 'XLM' && !destAssetIssuer
-        ? Asset.native()
-        : new Asset(destAssetCode, destAssetIssuer!);
-
+    const sendAsset = resolveAsset(sendAssetCode, sendAssetIssuer);
+    const destAsset = resolveAsset(destAssetCode, destAssetIssuer);
     const account = new Account(source, sourceSequence);
 
-    const transaction = new TransactionBuilder(account, {
+    const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
       networkPassphrase: networkConfig.networkPassphrase,
-    })
-      .addOperation(
-        Operation.pathPaymentStrictReceive({
-          sendAsset,
-          sendMax,
-          destination,
-          destAsset,
-          destAmount,
-          path: path || [],
-        }),
-      )
-      .setTimeout(0)
-      .build();
+    }).addOperation(
+      Operation.pathPaymentStrictReceive({
+        sendAsset,
+        sendMax,
+        destination,
+        destAsset,
+        destAmount,
+        path: path || [],
+      }),
+    );
 
-    return transaction;
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
+  }
+}
+
+export interface BuildAndSignTransactionParams {
+  /** Builder callback returning an unsigned Stellar Transaction. */
+  build: () => Transaction | Promise<Transaction>;
+  /** Wallet adapter used to sign the built transaction. */
+  adapter: WalletAdapter;
+  /** Target Stellar network for signing. */
+  network: CustomNetworkName;
+  /** Optional observability lifecycle hooks. */
+  hooks?: StellarKitHooks;
+}
+
+export interface BuildAndSignResult {
+  transaction: Transaction;
+  signedXdr: string;
+}
+
+/**
+ * Convenience helper that builds a transaction and signs it with the provided
+ * wallet adapter in a single call.
+ */
+export async function buildAndSignTransaction(
+  params: BuildAndSignTransactionParams,
+): Promise<BuildAndSignResult> {
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
+  try {
+    const { build, adapter, network } = params;
+    // Validate network upfront before invoking builder or wallet prompt
+    getNetwork(network);
+    const transaction = await build();
+    const signedXdr = await adapter.signTransaction(transaction, network);
+    return { transaction, signedXdr };
+  } catch (error) {
+    const mapped = mapStellarError(error);
+    if (hooks?.onError) {
+      invokeHookSafely(hooks.onError, {
+        network: params.network,
+        operation: 'buildAndSignTransaction',
+        error: mapped,
+        durationMs: Date.now() - startTime,
+      });
+    }
+    throw mapped;
   }
 }

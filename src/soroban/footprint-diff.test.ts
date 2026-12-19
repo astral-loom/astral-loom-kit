@@ -23,7 +23,7 @@ const accountWire = xdr.PublicKey.publicKeyTypeEd25519(
 const issuerWire = xdr.PublicKey.publicKeyTypeEd25519(
   StrKey.decodeEd25519PublicKey(issuerKeypair.publicKey()),
 );
-const contractAddress = xdr.ScAddress.scAddressTypeContract(xdr.Hash.fromXdrObject(CONTRACT_BYTES));
+const contractAddress = xdr.ScAddress.scAddressTypeContract(xdr.ContractId.fromXdrObject(CONTRACT_BYTES));
 const issuerAsset = new Asset('USDC', issuerKeypair.publicKey());
 
 const accountLedgerKey = xdr.LedgerKey.account(

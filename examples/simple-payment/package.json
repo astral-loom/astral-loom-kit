@@ -2,21 +2,17 @@
   "name": "simple-payment",
   "version": "1.0.0",
   "type": "module",
-  "description": "",
-  "main": "index.js",
+  "description": "Runnable example demonstrating astral-loom-kit network config, transaction building, and error mapping.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "npx ts-node index.ts"
+    "start": "npx tsx index.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.0.0",
+    "@stellar/stellar-sdk": "^17.4.0",
     "astral-loom-kit": "file:../.."
   },
   "devDependencies": {
-    "ts-node": "^10.9.2",
-    "typescript": "^7.0.2"
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }

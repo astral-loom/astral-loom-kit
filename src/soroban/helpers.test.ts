@@ -1,28 +1,502 @@
-import { describe, it, expect } from 'vitest';
-import { buildInvokeContractTx, jsToScVal } from './helpers';
-import { xdr } from '@stellar/stellar-sdk';
+import { describe, it, expect, vi } from 'vitest';
+import { Keypair, Networks, StrKey, Transaction, rpc, xdr } from '@stellar/stellar-sdk';
+import {
+  buildInvokeContractTx,
+  jsToScVal,
+  prepareContractTx,
+  readContract,
+  scValToJs,
+  simulateContractCall,
+  submitAndPollTx,
+} from './helpers';
+import { StellarErrorCode, StellarKitError } from '../errors';
+
+const validContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
+const validAccount = Keypair.random().publicKey();
 
 describe('Soroban Helpers', () => {
-  it('should convert JS primitives to ScVal correctly', () => {
-    const num = jsToScVal(42);
-    expect(num instanceof xdr.ScVal).toBe(true);
+  describe('jsToScVal & scValToJs', () => {
+    it('encodes and decodes primitive and typed Soroban ScVals', () => {
+      const sym = jsToScVal('transfer', 'symbol');
+      expect(sym.type).toBe('scvSymbol');
+      expect(scValToJs(sym)).toBe('transfer');
 
-    const str = jsToScVal('hello');
-    expect(str instanceof xdr.ScVal).toBe(true);
-  });
+      const u32 = jsToScVal(42, 'u32');
+      expect(u32.type).toBe('scvU32');
+      expect(scValToJs(u32)).toBe(42);
 
-  it('should build a contract invocation transaction', () => {
-    const tx = buildInvokeContractTx({
-      contractId: 'CAZUSJDKMQDCPW2Z4ZTBEH5DP3Q5LVJXODP6OGXUVB2XDAEK4BPVAZGS',
-      method: 'increment',
-      args: [jsToScVal(1)],
-      source: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
-      sourceSequence: '100',
-      network: 'testnet',
+      const i128 = jsToScVal(1000n, 'i128');
+      expect(i128.type).toBe('scvI128');
+      expect(scValToJs(i128)).toBe(1000n);
+
+      const addr = jsToScVal(validAccount, 'address');
+      expect(addr.type).toBe('scvAddress');
+      expect(scValToJs(addr)).toBe(validAccount);
+
+      const v = jsToScVal(undefined, 'void');
+      expect(v.type).toBe('scvVoid');
+      expect(scValToJs(v)).toBeNull();
+
+      const emptyBytes = jsToScVal(new Uint8Array(0), 'bytes');
+      expect(emptyBytes.type).toBe('scvBytes');
+      expect(Uint8Array.from(scValToJs<Uint8Array>(emptyBytes))).toEqual(new Uint8Array(0));
+
+      const nested = { amount: 500n, tags: ['a', 'b'], active: true };
+      expect(scValToJs(jsToScVal(nested))).toEqual(nested);
     });
 
-    expect(tx).toBeDefined();
-    expect(tx.operations.length).toBe(1);
-    expect(tx.operations[0].type).toBe('invokeHostFunction');
+    it('rejects invalid address input for address type hint', () => {
+      expect(() => jsToScVal(123, 'address')).toThrow(StellarKitError);
+      expect(() => jsToScVal('G_INVALID_STRKEY', 'address')).toThrow(StellarKitError);
+    });
+
+    it('maps out-of-range integers and invalid ScVal inputs to StellarKitError', () => {
+      expect(() => jsToScVal(2147483648, 'i32')).toThrow(StellarKitError);
+      expect(() => jsToScVal(-1, 'u32')).toThrow(StellarKitError);
+      expect(() => jsToScVal(1n << 128n, 'u128')).toThrow(StellarKitError);
+      expect(() => scValToJs(null as unknown as xdr.ScVal)).toThrow(StellarKitError);
+    });
+  });
+
+  describe('buildInvokeContractTx', () => {
+    it('builds a valid invokeHostFunction transaction', () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'balance',
+        args: [jsToScVal(validAccount, 'address')],
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+      });
+
+      expect(tx).toBeInstanceOf(Transaction);
+      expect(tx.networkPassphrase).toBe(Networks.TESTNET);
+      expect(tx.operations).toHaveLength(1);
+      expect(tx.operations[0].type).toBe('invokeHostFunction');
+    });
+
+    it('throws StellarKitError for invalid contract ID or empty method', () => {
+      expect(() =>
+        buildInvokeContractTx({
+          contractId: 'NOT_A_CONTRACT',
+          method: 'balance',
+          source: validAccount,
+          sourceSequence: '1',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+
+      expect(() =>
+        buildInvokeContractTx({
+          contractId: validContractId,
+          method: '   ',
+          source: validAccount,
+          sourceSequence: '1',
+          network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
+  });
+
+  describe('simulateContractCall & readContract', () => {
+    it('decodes successful simulation return value', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '1',
+          latestLedger: 1000,
+          minResourceFee: '1234',
+          transactionData: {},
+          result: { retval: jsToScVal(500n, 'i128'), auth: [] },
+        }),
+      } as unknown as rpc.Server;
+
+      const value = await readContract<bigint>({
+        contractId: validContractId,
+        method: 'balance',
+        args: [jsToScVal(validAccount, 'address')],
+        network: 'testnet',
+        server: mockServer,
+      });
+
+      expect(value).toBe(500n);
+      expect(mockServer.simulateTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns restore status when RPC reports restorePreamble', async () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'balance',
+        source: validAccount,
+        sourceSequence: '0',
+        network: 'testnet',
+      });
+
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '2',
+          latestLedger: 1000,
+          minResourceFee: '100',
+          transactionData: {},
+          restorePreamble: { minResourceFee: '500', transactionData: {} },
+        }),
+      } as unknown as rpc.Server;
+
+      const res = await simulateContractCall({
+        transaction: tx,
+        network: 'testnet',
+        server: mockServer,
+      });
+
+      expect(res.status).toBe('restore');
+    });
+
+    it('throws StellarKitError(SIMULATION_FAILED) on RPC simulation error', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '3',
+          latestLedger: 1000,
+          error: 'HostError: Error(Contract, #4)',
+        }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        readContract({
+          contractId: validContractId,
+          method: 'fail',
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.SIMULATION_FAILED,
+      });
+    });
+  });
+
+  describe('prepareContractTx', () => {
+    it('throws RESTORE_REQUIRED when contract state needs restoration', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '4',
+          latestLedger: 1000,
+          minResourceFee: '100',
+          transactionData: {},
+          restorePreamble: { minResourceFee: '500', transactionData: {} },
+        }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        prepareContractTx({
+          contractId: validContractId,
+          method: 'increment',
+          source: validAccount,
+          sourceSequence: '10',
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.RESTORE_REQUIRED,
+      });
+    });
+  });
+
+  describe('submitAndPollTx', () => {
+    it('submits and polls until SUCCESS, returning decoded result', async () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'increment',
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+      });
+
+      const mockServer = {
+        sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'abc123' }),
+        getTransaction: vi
+          .fn()
+          .mockResolvedValueOnce({ status: rpc.Api.GetTransactionStatus.NOT_FOUND })
+          .mockResolvedValueOnce({
+            status: rpc.Api.GetTransactionStatus.SUCCESS,
+            ledger: 9999,
+            returnValue: xdr.ScVal.scvU32(7),
+          }),
+      } as unknown as rpc.Server;
+
+      const result = await submitAndPollTx<number>({
+        transaction: tx,
+        network: 'testnet',
+        server: mockServer,
+        pollIntervalMs: 0,
+        maxAttempts: 5,
+      });
+
+      expect(result.hash).toBe('abc123');
+      expect(result.ledger).toBe(9999);
+      expect(result.decodedResult).toBe(7);
+      expect(mockServer.getTransaction).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws when sendTransaction returns ERROR or polling times out', async () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'increment',
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+      });
+
+      const errServer = {
+        sendTransaction: vi.fn().mockResolvedValue({ status: 'ERROR', hash: 'bad' }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        submitAndPollTx({ transaction: tx, network: 'testnet', server: errServer }),
+      ).rejects.toMatchObject({ code: StellarErrorCode.SIMULATION_FAILED });
+
+      const timeoutServer = {
+        sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'slow' }),
+        getTransaction: vi
+          .fn()
+          .mockResolvedValue({ status: rpc.Api.GetTransactionStatus.NOT_FOUND }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        submitAndPollTx({
+          transaction: tx,
+          network: 'testnet',
+          server: timeoutServer,
+          pollIntervalMs: 0,
+          maxAttempts: 2,
+        }),
+      ).rejects.toMatchObject({ code: StellarErrorCode.TX_EXPIRED });
+    });
+  });
+});
+
+import { SorobanDataBuilder } from '@stellar/stellar-sdk';
+import {
+  buildExtendFootprintTtlTx,
+  prepareExtendFootprintTtlTx,
+  prepareAndRestoreContractTx,
+} from './helpers';
+
+function successSimulation(value = 1) {
+  return {
+    id: 'sim',
+    latestLedger: 100,
+    minResourceFee: '100',
+    transactionData: new SorobanDataBuilder().setResourceFee('100').build().toXdr('base64'),
+    results: [{ auth: [], xdr: jsToScVal(value, 'u32').toXDR('base64') }],
+  };
+}
+
+function restoreSimulation() {
+  return {
+    id: 'sim',
+    latestLedger: 100,
+    minResourceFee: '100',
+    transactionData: new SorobanDataBuilder().setResourceFee('100').build().toXdr('base64'),
+    restorePreamble: {
+      minResourceFee: '500',
+      transactionData: new SorobanDataBuilder().setResourceFee('500').build().toXdr('base64'),
+    },
+  };
+}
+
+describe('extendFootprintTtl helpers', () => {
+  it('builds transactions for instance, persistent, and code entries', () => {
+    const tx = buildExtendFootprintTtlTx({
+      source: validAccount,
+      sourceSequence: '10',
+      network: 'testnet',
+      extendTo: 500,
+      entries: [
+        { contractId: validContractId, durability: 'instance' },
+        {
+          contractId: validContractId,
+          durability: 'persistent',
+          key: jsToScVal('balance', 'symbol'),
+        },
+        {
+          contractId: validContractId,
+          durability: 'code',
+          wasmHash: 'ab'.repeat(32),
+        },
+      ],
+    });
+
+    expect(tx).toBeInstanceOf(Transaction);
+    expect(tx.operations).toHaveLength(1);
+    expect(tx.operations[0].type).toBe('extendFootprintTtl');
+    expect((tx.operations[0] as unknown as { extendTo: number }).extendTo).toBe(500);
+  });
+
+  it('validates positive extendTo and non-empty ledger keys', () => {
+    const base = {
+      source: validAccount,
+      sourceSequence: '10',
+      network: 'testnet' as const,
+      entries: [{ contractId: validContractId, durability: 'instance' as const }],
+    };
+    expect(() => buildExtendFootprintTtlTx({ ...base, extendTo: 0 })).toThrow(StellarKitError);
+    expect(() => buildExtendFootprintTtlTx({ ...base, extendTo: 10, entries: [] })).toThrow(
+      StellarKitError,
+    );
+    expect(() =>
+      buildExtendFootprintTtlTx({
+        ...base,
+        extendTo: 10,
+        entries: [{ contractId: validContractId, durability: 'persistent' }],
+      }),
+    ).toThrow(StellarKitError);
+    expect(() =>
+      buildExtendFootprintTtlTx({
+        ...base,
+        extendTo: 10,
+        entries: [{ contractId: validContractId, durability: 'code', wasmHash: 'bad' }],
+      }),
+    ).toThrow(StellarKitError);
+  });
+
+  it('simulates and assembles resource fees in prepareExtendFootprintTtlTx', async () => {
+    const server = {
+      simulateTransaction: vi.fn().mockResolvedValue(successSimulation()),
+    } as unknown as rpc.Server;
+
+    const tx = await prepareExtendFootprintTtlTx({
+      source: validAccount,
+      sourceSequence: '10',
+      network: 'testnet',
+      extendTo: 500,
+      entries: [{ contractId: validContractId, durability: 'instance' }],
+      server,
+    });
+
+    expect(tx).toBeInstanceOf(Transaction);
+    expect(tx.operations[0].type).toBe('extendFootprintTtl');
+    expect(BigInt(tx.fee)).toBeGreaterThan(0n);
+  });
+
+  it('maps simulation errors to StellarKitError', async () => {
+    const server = {
+      simulateTransaction: vi
+        .fn()
+        .mockResolvedValue({ id: 'e', latestLedger: 1, error: 'HostError: Error(Contract, #4)' }),
+    } as unknown as rpc.Server;
+
+    await expect(
+      prepareExtendFootprintTtlTx({
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+        extendTo: 500,
+        entries: [{ contractId: validContractId, durability: 'instance' }],
+        server,
+      }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.SIMULATION_FAILED });
+  });
+});
+
+describe('prepareAndRestoreContractTx', () => {
+  const baseParams = {
+    contractId: validContractId,
+    method: 'increment',
+    source: validAccount,
+    sourceSequence: '10',
+    network: 'testnet' as const,
+    pollIntervalMs: 0,
+    maxPollAttempts: 2,
+  };
+
+  it('returns restored: false when initial simulation succeeds', async () => {
+    const server = {
+      simulateTransaction: vi.fn().mockResolvedValue(successSimulation()),
+    } as unknown as rpc.Server;
+    const onRestoreRequired = vi.fn();
+
+    const result = await prepareAndRestoreContractTx({
+      ...baseParams,
+      server,
+      onRestoreRequired,
+    });
+
+    expect(result.restored).toBe(false);
+    expect(result.restoreReceipt).toBeUndefined();
+    expect(result.preparedTx).toBeInstanceOf(Transaction);
+    expect(onRestoreRequired).not.toHaveBeenCalled();
+  });
+
+  it('restores archived state, polls confirmation, refreshes sequence, and retries prepare', async () => {
+    const simulate = vi
+      .fn()
+      .mockResolvedValueOnce(restoreSimulation())
+      .mockResolvedValueOnce(successSimulation());
+    const sequenceNumbers = ['10', '11'];
+    const server = {
+      simulateTransaction: simulate,
+      getAccount: vi.fn(async () => ({
+        sequenceNumber: () => sequenceNumbers.shift() ?? '11',
+      })),
+      sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'restore-hash' }),
+      getTransaction: vi.fn().mockResolvedValue({
+        status: rpc.Api.GetTransactionStatus.SUCCESS,
+        ledger: 1234,
+      }),
+    } as unknown as rpc.Server;
+
+    let restoreTxArg: Transaction | undefined;
+    const onRestoreRequired = vi.fn(async (restoreTx: Transaction) => {
+      restoreTxArg = restoreTx;
+      return restoreTx.toXDR();
+    });
+
+    const result = await prepareAndRestoreContractTx({
+      ...baseParams,
+      server,
+      onRestoreRequired,
+    });
+
+    expect(result.restored).toBe(true);
+    expect(result.restoreReceipt?.hash).toBe('restore-hash');
+    expect(result.preparedTx).toBeInstanceOf(Transaction);
+    expect(restoreTxArg?.operations[0].type).toBe('restoreFootprint');
+    expect(onRestoreRequired).toHaveBeenCalledTimes(1);
+    expect(simulate).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates user rejection during restore signing as USER_REJECTED', async () => {
+    const server = {
+      simulateTransaction: vi.fn().mockResolvedValue(restoreSimulation()),
+      getAccount: vi.fn(async () => ({ sequenceNumber: () => '10' })),
+    } as unknown as rpc.Server;
+
+    await expect(
+      prepareAndRestoreContractTx({
+        ...baseParams,
+        server,
+        onRestoreRequired: async () => {
+          throw new Error('User rejected the request');
+        },
+      }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.USER_REJECTED });
+  });
+
+  it('throws RESTORE_REQUIRED when a second restoration is still required', async () => {
+    const server = {
+      simulateTransaction: vi.fn().mockResolvedValue(restoreSimulation()),
+      getAccount: vi.fn(async () => ({ sequenceNumber: () => '11' })),
+      sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'h' }),
+      getTransaction: vi.fn().mockResolvedValue({
+        status: rpc.Api.GetTransactionStatus.SUCCESS,
+        ledger: 10,
+      }),
+    } as unknown as rpc.Server;
+
+    await expect(
+      prepareAndRestoreContractTx({
+        ...baseParams,
+        server,
+        onRestoreRequired: async (tx: Transaction) => tx.toXDR(),
+      }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.RESTORE_REQUIRED });
   });
 });
