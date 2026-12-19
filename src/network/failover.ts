@@ -227,9 +227,9 @@ export class FailoverNetworkClient<TClient> {
         totalRequests: state.totalRequests,
         totalFailures: state.totalFailures,
         cooldownUntil: inCooldown ? state.cooldownUntil : null,
-        lastError: state.lastError,
-        lastSuccessAt: state.lastSuccessAt,
-        lastFailureAt: state.lastFailureAt,
+        ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
+        ...(state.lastSuccessAt !== undefined ? { lastSuccessAt: state.lastSuccessAt } : {}),
+        ...(state.lastFailureAt !== undefined ? { lastFailureAt: state.lastFailureAt } : {}),
       };
     });
   }
@@ -243,9 +243,9 @@ export class FailoverNetworkClient<TClient> {
       state.totalRequests = 0;
       state.totalFailures = 0;
       state.cooldownUntil = null;
-      state.lastError = undefined;
-      state.lastSuccessAt = undefined;
-      state.lastFailureAt = undefined;
+      delete state.lastError;
+      delete state.lastSuccessAt;
+      delete state.lastFailureAt;
     }
   }
 
