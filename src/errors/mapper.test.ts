@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapStellarError, StellarErrorCode, StellarKitError } from './mapper';
+import { mapStellarError, parseRetryAfterMs, StellarErrorCode, StellarKitError } from './mapper';
 
 describe('mapStellarError', () => {
   it('does not automatically retry a cancelled request', () => {
@@ -304,6 +304,8 @@ describe('mapStellarError', () => {
 
     const emptyMessage = mapStellarError({ message: '', error: 'Insufficient balance' });
     expect(emptyMessage.code).toBe(StellarErrorCode.INSUFFICIENT_BALANCE);
+  });
+
   it('safely handles null-prototype, circular, throwing-getter, Symbol, and BigInt inputs', () => {
     const nullProto = Object.assign(Object.create(null), { message: 'Null proto error' });
     expect(mapStellarError(nullProto)).toBeInstanceOf(StellarKitError);
@@ -455,5 +457,119 @@ describe('mapStellarError', () => {
     });
     expect(internalError.code).toBe(StellarErrorCode.RPC_ERROR);
     expect(internalError.isRetryable).toBe(true);
+  });
+
+  it('parses Retry-After values across numeric, string, date, and invalid forms', () => {
+    expect(parseRetryAfterMs(null)).toBeUndefined();
+    expect(parseRetryAfterMs(undefined)).toBeUndefined();
+    expect(parseRetryAfterMs(-1)).toBeUndefined();
+    expect(parseRetryAfterMs(Number.NaN)).toBeUndefined();
+    expect(parseRetryAfterMs(Number.POSITIVE_INFINITY)).toBeUndefined();
+    expect(parseRetryAfterMs(1.5)).toBe(1500);
+    expect(parseRetryAfterMs('')).toBeUndefined();
+    expect(parseRetryAfterMs('   ')).toBeUndefined();
+    expect(parseRetryAfterMs('0')).toBe(0);
+    expect(parseRetryAfterMs('2.5')).toBe(2500);
+    expect(parseRetryAfterMs('9'.repeat(400))).toBeUndefined();
+    expect(parseRetryAfterMs('not-a-date')).toBeUndefined();
+    expect(parseRetryAfterMs(new Date(Date.now() - 10_000).toUTCString())).toBe(0);
+  });
+
+  it('extracts Retry-After headers from getters, numbers, arrays, and ignores invalid values', () => {
+    const numeric = mapStellarError({
+      response: { status: 429, headers: { 'Retry-After': 15 } },
+    });
+    expect(numeric.retryAfterMs).toBe(15000);
+
+    const arrayValue = mapStellarError({
+      response: { status: 429, headers: { 'retry-after': ['20'] } },
+    });
+    expect(arrayValue.retryAfterMs).toBe(20000);
+
+    const getter = mapStellarError({
+      response: { status: 429, headers: { get: () => ' 5 ' } },
+    });
+    expect(getter.retryAfterMs).toBe(5000);
+
+    const getterBlank = mapStellarError({
+      response: { status: 429, headers: { get: () => '   ' } },
+    });
+    expect(getterBlank.retryAfterMs).toBeUndefined();
+
+    const getterNonString = mapStellarError({
+      response: { status: 429, headers: { get: () => 42 } },
+    });
+    expect(getterNonString.retryAfterMs).toBeUndefined();
+
+    const invalidHeaderBags: Record<string, unknown>[] = [
+      { ignored: 'x', 'Retry-After': '7' },
+      { 'retry-after': Number.NaN },
+      { 'retry-after': [42] },
+      { 'retry-after': '   ' },
+      { 'Retry-After': { nested: true } },
+    ];
+    for (const headers of invalidHeaderBags) {
+      const mapped = mapStellarError({ response: { status: 429, headers } });
+      expect(mapped.code).toBe(StellarErrorCode.RATE_LIMITED);
+    }
+    expect(
+      mapStellarError({ response: { status: 429, headers: { ignored: 'x', 'Retry-After': '7' } } })
+        .retryAfterMs,
+    ).toBe(7000);
+  });
+
+  it('falls back to UNKNOWN_ERROR defaults for unrecognized error codes', () => {
+    const unknown = new StellarKitError('NOT_A_REAL_CODE' as StellarErrorCode, 'weird');
+    expect(unknown.isRetryable).toBe(false);
+    expect(unknown.suggestedAction).toBeTruthy();
+  });
+
+  it('maps timeout, JSON-RPC, and network errors when messages are missing', () => {
+    const whitespaceTimeout = mapStellarError({ name: 'TimeoutError', message: '   ' });
+    expect(whitespaceTimeout.code).toBe(StellarErrorCode.NETWORK_TIMEOUT);
+    expect(whitespaceTimeout.message).toBe('Network request timed out.');
+
+    const rpcNoMessage = mapStellarError({ code: -32603 });
+    expect(rpcNoMessage.code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(rpcNoMessage.message).toContain('JSON-RPC error -32603');
+
+    const networkNoMessage = mapStellarError({ code: 'ECONNREFUSED' });
+    expect(networkNoMessage.code).toBe(StellarErrorCode.NETWORK_UNAVAILABLE);
+    expect(networkNoMessage.message).toContain('ECONNREFUSED');
+  });
+
+  it('handles additional Soroban simulation, result-code, and retryable message branches', () => {
+    expect(mapStellarError({ error: 'expired contract state' }).code).toBe(
+      StellarErrorCode.RESTORE_REQUIRED,
+    );
+    expect(mapStellarError({ error: 'soroban session expired' }).code).toBe(
+      StellarErrorCode.SIMULATION_FAILED,
+    );
+    expect(mapStellarError({ simulation: { error: 123 } }).code).toBe(
+      StellarErrorCode.UNKNOWN_ERROR,
+    );
+
+    const unknownResultCode = mapStellarError({
+      response: {
+        data: {
+          extras: { result_codes: { transaction: 'tx_unknown' } },
+          detail: 'User rejected the request',
+        },
+      },
+    });
+    expect(unknownResultCode.code).toBe(StellarErrorCode.USER_REJECTED);
+
+    for (const message of [
+      'Rate limit reached',
+      'Too many requests',
+      'Gateway timeout',
+      'Service unavailable',
+      'etimedout',
+      'econnreset',
+    ]) {
+      const mapped = mapStellarError(message);
+      expect(mapped.code).toBe(StellarErrorCode.UNKNOWN_ERROR);
+      expect(mapped.isRetryable).toBe(true);
+    }
   });
 });

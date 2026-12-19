@@ -170,14 +170,6 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: true,
     suggestedAction: 'Wait for the active signing request to finish, then try again.',
   },
-  [StellarErrorCode.ABORTED]: {
-    isRetryable: false,
-    suggestedAction: 'Retry the operation when you are ready.',
-  },
-  [StellarErrorCode.INVALID_INPUT]: {
-    isRetryable: false,
-    suggestedAction: 'Check the provided arguments and try again with valid input.',
-  },
   [StellarErrorCode.RATE_LIMITED]: {
     isRetryable: true,
     suggestedAction: 'Rate limit reached. Wait before retrying the request.',
