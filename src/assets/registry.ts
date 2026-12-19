@@ -38,9 +38,9 @@ function parseAsset(value: unknown, passphrase: string): RegisteredAsset | undef
   if (icon !== undefined && typeof icon !== 'string') return;
   if (contract !== undefined && contract !== contractId) return;
   const metadata = {
-    name,
-    domain,
-    icon: icon === undefined ? undefined : secureUrl(icon),
+    ...(name !== undefined ? { name } : {}),
+    ...(domain !== undefined ? { domain } : {}),
+    ...(icon !== undefined ? { icon: secureUrl(icon) } : {}),
     decimals,
   };
   if (
