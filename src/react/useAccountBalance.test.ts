@@ -63,7 +63,9 @@ vi.mock('react', () => ({
     if (!prev || depsChanged(prev.deps, deps)) {
       harness.callbacks[idx] = { fn, deps };
     }
-    return harness.callbacks[idx].fn;
+    const callback = harness.callbacks[idx];
+    if (!callback) throw new Error('Missing callback in hook harness.');
+    return callback.fn;
   },
   useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
     const idx = harness.effectCursor++;
@@ -73,8 +75,8 @@ vi.mock('react', () => ({
         prev?.cleanup?.();
         const cleanup = effect();
         harness.effects[idx] = {
-          deps,
-          cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+          ...(deps !== undefined ? { deps } : {}),
+          ...(typeof cleanup === 'function' ? { cleanup } : {}),
         };
       });
     }
@@ -159,7 +161,7 @@ describe('fetchAccountBalanceSummary', () => {
     expect(summary.nativeBalance).toBe('50.0000000');
     expect(summary.availableNativeBalance).toBe('45.5000000'); // 50 - 2.5 - 2.0
     expect(summary.balances).toHaveLength(2);
-    expect(summary.balances[1].assetCode).toBe('USDC');
+    expect(summary.balances[1]?.assetCode).toBe('USDC');
   });
 
   it('maps 404 responses to StellarErrorCode.NO_DESTINATION and rejects invalid keys', async () => {
@@ -249,8 +251,8 @@ describe('useAccountBalance', () => {
     renderHook(() => useAccountBalance({ publicKey: pk1, network: 'testnet', fetcher }));
     renderHook(() => useAccountBalance({ publicKey: pk2, network: 'testnet', fetcher }));
 
-    expect(signals[0].aborted).toBe(true);
-    expect(signals[1].aborted).toBe(false);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
 
     await Promise.resolve();
     await Promise.resolve();
