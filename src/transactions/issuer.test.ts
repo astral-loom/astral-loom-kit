@@ -81,7 +81,14 @@ describe('issuer builders', () => {
   });
 
   it('uses the standard timeout when none is supplied', () => {
-    const tx = buildClawback({ ...common, asset, from: trustor, amount: '1' });
+    const tx = buildClawback({
+      source,
+      sourceSequence: '7',
+      network: 'testnet',
+      asset,
+      from: trustor,
+      amount: '1',
+    });
     expect(tx.timeBounds?.maxTime).not.toBe('0');
   });
 
