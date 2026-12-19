@@ -48,6 +48,8 @@ export enum StellarErrorCode {
   // Transaction-level precondition codes
   TX_TOO_EARLY = 'TX_TOO_EARLY',
   BAD_MIN_SEQ_AGE_OR_GAP = 'BAD_MIN_SEQ_AGE_OR_GAP',
+  // Wallet configuration
+  NETWORK_MISMATCH = 'NETWORK_MISMATCH',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
 
@@ -298,6 +300,10 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
   [StellarErrorCode.RPC_ERROR]: {
     isRetryable: false,
     suggestedAction: 'Inspect the Soroban JSON-RPC error details and retry if transient.',
+  },
+  [StellarErrorCode.NETWORK_MISMATCH]: {
+    isRetryable: false,
+    suggestedAction: 'Switch the wallet to the network the dApp targets, then retry.',
   },
   [StellarErrorCode.UNKNOWN_ERROR]: {
     isRetryable: false,

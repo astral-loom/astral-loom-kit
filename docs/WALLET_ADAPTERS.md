@@ -53,6 +53,21 @@ Clear the session on provider account changes. Discard stale approvals after
 a disconnect. Verify that the returned envelope contains the intended transaction
 before [submitting it](SOROBAN_GUIDE.md).
 
+## Check the wallet's network
+
+An adapter may implement `getNetwork()`, returning a network name or passphrase.
+`FreighterAdapter` does. Pass `strictNetworkCheck: true` to
+`buildAndSignTransaction`, or call `assertWalletNetworkMatch(adapter, 'testnet')`
+yourself. A wallet on another network fails with `NETWORK_MISMATCH` before
+anything is built or signed. An adapter without `getNetwork()`, or one that
+returns `null`, is not refused.
+
+```ts
+import { assertWalletNetworkMatch, FreighterAdapter } from 'astral-loom-kit';
+
+await assertWalletNetworkMatch(new FreighterAdapter(), 'testnet');
+```
+
 ## Test the boundary
 
 Inject a provider with a deferred sign promise. Assert that a second prompt

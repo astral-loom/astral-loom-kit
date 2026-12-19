@@ -1,5 +1,5 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import { CustomNetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork, NetworkName } from '../network';
 import { mapStellarError } from '../errors';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
@@ -18,6 +18,13 @@ export interface WalletAdapter {
   isConnected(): Promise<boolean>;
   /** Optional hook to clear local adapter session state */
   disconnect?(): Promise<void> | void;
+  /**
+   * Optional: the network the wallet is switched to, as a network name or passphrase, or `null`
+   * when the wallet cannot tell. Used by `assertWalletNetworkMatch` to catch a dApp on testnet
+   * talking to a wallet on mainnet before anything is signed. A plain value is accepted as well
+   * as a promise, as `WatchableWalletAdapter` already allows.
+   */
+  getNetwork?(): Promise<NetworkName | string | null> | NetworkName | string | null;
 }
 
 type FreighterError = string | { code?: number; message?: string };
@@ -31,6 +38,11 @@ interface FreighterModule {
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },
   ) => Promise<{ signedTxXdr: string; signerAddress?: string; error?: FreighterError }>;
+  getNetwork?: () => Promise<{
+    network: string;
+    networkPassphrase: string;
+    error?: FreighterError;
+  }>;
 }
 
 function extractFreighterError(error: FreighterError): string {
@@ -104,6 +116,19 @@ export class FreighterAdapter implements WalletAdapter {
       });
     } catch (error) {
       throw mapStellarError(error);
+    }
+  }
+
+  /** The passphrase of the network Freighter is switched to, or `null` when it cannot say. */
+  async getNetwork(): Promise<string | null> {
+    try {
+      const freighter = await this.getFreighter();
+      if (!freighter.getNetwork) return null;
+      const response = await freighter.getNetwork();
+      if (response.error) return null;
+      return response.networkPassphrase || response.network || null;
+    } catch {
+      return null;
     }
   }
 
