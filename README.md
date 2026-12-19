@@ -2,13 +2,13 @@
   <h1>🧵 Astral Loom Kit</h1>
   <p><strong>Core TypeScript SDK wrapping <code>@stellar/stellar-sdk</code> into ergonomic Stellar &amp; Soroban developer utilities.</strong></p>
 
-  [![npm version](https://img.shields.io/npm/v/astral-loom-kit.svg)](https://www.npmjs.com/package/astral-loom-kit)
-  [![CI](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml)
-  [![CodeQL](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-  [![Telegram](https://img.shields.io/badge/Telegram-Join%20Chat-2CA5E0?logo=telegram&logoColor=white)](https://t.me/+G91vPNmPa-diM2U8)
+[![npm version](https://img.shields.io/npm/v/astral-loom-kit.svg)](https://www.npmjs.com/package/astral-loom-kit)
+[![CI](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Telegram](https://img.shields.io/badge/Telegram-Join%20Chat-2CA5E0?logo=telegram&logoColor=white)](https://t.me/+G91vPNmPa-diM2U8)
 
-  🌐 Website: https://astral-loom-site.vercel.app
+🌐 Website: https://astral-loom-site.vercel.app
 </div>
 
 ---
@@ -112,12 +112,7 @@ const { signedXdr } = await buildAndSignTransaction({
 ### 3. Read, Prepare & Submit Soroban Contract Calls
 
 ```typescript
-import {
-  readContract,
-  prepareContractTx,
-  submitAndPollTx,
-  jsToScVal,
-} from 'astral-loom-kit';
+import { readContract, prepareContractTx, submitAndPollTx, jsToScVal } from 'astral-loom-kit';
 
 // 1. Read-only contract call (simulates and decodes ScVal -> JS automatically)
 const balance = await readContract<bigint>({
@@ -171,7 +166,20 @@ try {
 
 ## 💡 Examples
 
-See [`examples/simple-payment/`](examples/simple-payment/) for a runnable script demonstrating network configuration, transaction building, and error mapping.
+All examples are runnable TypeScript projects. Build the local package first with `npm ci && npm run build`, then install dependencies inside the example folder and run `npm start`.
+
+- [`examples/simple-payment/`](examples/simple-payment/): network configuration, transaction building, and error mapping.
+- [`examples/soroban-sac/`](examples/soroban-sac/): read SAC decimals and balance, then prepare an unsigned SAC transfer for wallet signing. Set `STELLAR_SOURCE` (and optionally `STELLAR_DESTINATION`, `ASSET_CODE`, `ASSET_ISSUER`, `TRANSFER_AMOUNT`) before `npm start`.
+- [`examples/multisig-treasury/`](examples/multisig-treasury/): build a 2-of-3 treasury payment, collect signatures, and verify the signing threshold. Runs offline with ephemeral keys via `npm start`.
+- [`examples/error-recovery/`](examples/error-recovery/): map and recover from `RESTORE_REQUIRED`, `BAD_SEQUENCE`, and `INSUFFICIENT_BALANCE` errors. Runs offline via `npm start`.
+
+To type-check an example against the local build:
+
+```bash
+npx tsc --noEmit -p examples/soroban-sac
+npx tsc --noEmit -p examples/multisig-treasury
+npx tsc --noEmit -p examples/error-recovery
+```
 
 ---
 
