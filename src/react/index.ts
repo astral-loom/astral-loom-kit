@@ -20,3 +20,8 @@ export {
   type UseSorobanReadOptions,
   type UseSorobanReadResult,
 } from './useSorobanRead';
+export {
+  useContractEvents,
+  type UseContractEventsOptions,
+  type UseContractEventsResult,
+} from './useContractEvents';

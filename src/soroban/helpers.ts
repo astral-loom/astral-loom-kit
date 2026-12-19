@@ -3,7 +3,6 @@ import {
   Address,
   BASE_FEE,
   Contract,
-  Memo,
   StrKey,
   Transaction,
   TransactionBuilder,
@@ -22,7 +21,7 @@ import {
 import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
-import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
+import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
 
 export type ScValTypeHint =
   | 'address'
@@ -40,17 +39,10 @@ export type ScValTypeHint =
   | 'i256'
   | 'void';
 
-export interface InvokeContractParams {
+export interface InvokeContractParams extends CommonTxParams {
   contractId: string;
   method: string;
   args?: xdr.ScVal[];
-  source: string;
-  sourceSequence: string;
-  network: CustomNetworkName;
-  fee?: string;
-  /** Transaction timeout in seconds. Defaults to 180s. */
-  timeout?: number;
-  memo?: Memo;
 }
 
 /**
@@ -91,7 +83,7 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
       builder.addMemo(memo);
     }
 
-    return builder.setTimeout(timeout ?? DEFAULT_TX_TIMEOUT).build();
+    return applyPreconditions(builder, params.preconditions, timeout).build();
   } catch (error) {
     throw mapStellarError(error);
   }
