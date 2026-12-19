@@ -1,5 +1,5 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import { NetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
@@ -13,7 +13,7 @@ export interface WalletAdapter {
   /** Gets the public key if already connected */
   getPublicKey(): Promise<string | null>;
   /** Signs a transaction */
-  signTransaction(transaction: Transaction, network: NetworkName): Promise<string>;
+  signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string>;
   /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
   /** Optional hook to clear local adapter session state */
@@ -89,7 +89,7 @@ export class FreighterAdapter implements WalletAdapter {
     }
   }
 
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
       return await this.signingGuard.run(async () => {
