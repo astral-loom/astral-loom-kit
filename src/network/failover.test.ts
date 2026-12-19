@@ -193,4 +193,122 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
     expect(soroban.getEndpointHealth().every((h) => h.healthy)).toBe(true);
     expect(vi.isMockFunction(soroban.execute)).toBe(false);
   });
+
+  it('rejects malformed endpoint URLs with a StellarKitError', () => {
+    expect(
+      () =>
+        new FailoverNetworkClient<MockClient>({ endpoints: ['not a url'] }, (url) => ({
+          url,
+        })),
+    ).toThrow(StellarKitError);
+  });
+
+  it('fails over on raw 5xx statuses across response/status fields', async () => {
+    const rawFiveHundreds: unknown[] = [
+      { status: 500, message: 'Internal failure' },
+      { statusCode: 500, message: 'Internal failure' },
+      { response: { status: 500, message: 'Internal failure' } },
+      { response: { data: { status: 500 }, message: 'Internal failure' } },
+    ];
+
+    for (const failure of rawFiveHundreds) {
+      const calledUrls: string[] = [];
+      const client = new FailoverNetworkClient<MockClient>(
+        {
+          endpoints: ['https://primary.example', 'https://backup.example'],
+          failureThreshold: 1,
+        },
+        (url) => ({ url }),
+      );
+
+      const result = await client.execute(async (c) => {
+        calledUrls.push(c.url);
+        if (c.url === 'https://primary.example') {
+          throw failure;
+        }
+        return 'backup-ok';
+      });
+
+      expect(result).toBe('backup-ok');
+      expect(calledUrls).toEqual(['https://primary.example', 'https://backup.example']);
+    }
+  });
+
+  it('does not fail over on non-5xx raw statuses or errors without original metadata', async () => {
+    const client = new FailoverNetworkClient<MockClient>(
+      {
+        endpoints: ['https://primary.example', 'https://backup.example'],
+        failureThreshold: 1,
+      },
+      (url) => ({ url }),
+    );
+
+    const calledUrls: string[] = [];
+    await expect(
+      client.execute(async (c) => {
+        calledUrls.push(c.url);
+        if (c.url === 'https://primary.example') {
+          throw { status: 400, message: 'Client failure' };
+        }
+        return 'backup-ok';
+      }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.UNKNOWN_ERROR });
+    expect(calledUrls).toEqual(['https://primary.example']);
+
+    await expect(
+      client.execute(async () => {
+        throw new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'direct error');
+      }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.UNKNOWN_ERROR });
+  });
+
+  it('supports disabling timeouts and keeps the request promise when timeoutMs is 0', async () => {
+    const client = new FailoverNetworkClient<MockClient>(
+      { endpoints: ['https://fast.example'], timeoutMs: 0 },
+      (url) => ({ url }),
+    );
+    await expect(client.execute(async (c) => c.url)).resolves.toBe('https://fast.example');
+  });
+
+  it('orders endpoints by earliest cooldown expiry when all endpoints are cooling down', async () => {
+    const clock = 1_000;
+    const client = new FailoverNetworkClient<MockClient>(
+      {
+        endpoints: ['https://primary.example', 'https://secondary.example'],
+        failureThreshold: 1,
+        cooldownMs: 10_000,
+        now: () => clock,
+      },
+      (url) => ({ url }),
+    );
+
+    await expect(
+      client.execute(async (c) => {
+        if (c.url === 'https://primary.example') {
+          throw { response: { status: 429, headers: { 'retry-after': '20' } } };
+        }
+        throw { code: 'ECONNREFUSED', message: 'backup down' };
+      }),
+    ).rejects.toBeInstanceOf(StellarKitError);
+
+    const health = client.getEndpointHealth();
+    expect(health.every((entry) => !entry.healthy)).toBe(true);
+
+    const chosen = await client.execute(async (c) => c.url);
+    expect(chosen).toBe('https://secondary.example');
+  });
+
+  it('allows plain HTTP endpoints when allowHttp is enabled on SDK-specific clients', () => {
+    const soroban = new FailoverSorobanClient({
+      endpoints: ['http://localhost:8000'],
+      allowHttp: true,
+    });
+    const horizon = new FailoverHorizonClient({
+      endpoints: ['http://localhost:8001'],
+      allowHttp: true,
+    });
+
+    expect(soroban.getEndpointHealth()).toHaveLength(1);
+    expect(horizon.getEndpointHealth()).toHaveLength(1);
+  });
 });

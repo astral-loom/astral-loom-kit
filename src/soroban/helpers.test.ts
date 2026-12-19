@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Keypair, Networks, StrKey, Transaction, rpc, xdr } from '@stellar/stellar-sdk';
+import { Keypair, Memo, Networks, StrKey, Transaction, rpc, xdr } from '@stellar/stellar-sdk';
 import {
   buildInvokeContractTx,
   jsToScVal,
@@ -56,6 +56,13 @@ describe('Soroban Helpers', () => {
       expect(() => jsToScVal(1n << 128n, 'u128')).toThrow(StellarKitError);
       expect(() => scValToJs(null as unknown as xdr.ScVal)).toThrow(StellarKitError);
     });
+
+    it('infers ScVal types without a hint and maps decode failures', () => {
+      const inferred = jsToScVal('hello');
+      expect(inferred.type).toBe('scvString');
+      expect(scValToJs(inferred)).toBe('hello');
+      expect(() => scValToJs(null as unknown as xdr.ScVal)).toThrow(StellarKitError);
+    });
   });
 
   describe('buildInvokeContractTx', () => {
@@ -93,6 +100,34 @@ describe('Soroban Helpers', () => {
           source: validAccount,
           sourceSequence: '1',
           network: 'testnet',
+        }),
+      ).toThrow(StellarKitError);
+    });
+
+    it('applies custom fee and timeout when provided', () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'deposit',
+        source: validAccount,
+        sourceSequence: '11',
+        network: 'testnet',
+        fee: '500',
+        timeout: 42,
+      });
+
+      expect(tx.fee).toBe('500');
+      expect(tx.timeBounds?.maxTime).toBeDefined();
+    });
+
+    it('rejects memos on Soroban transactions with a mapped error', () => {
+      expect(() =>
+        buildInvokeContractTx({
+          contractId: validContractId,
+          method: 'deposit',
+          source: validAccount,
+          sourceSequence: '11',
+          network: 'testnet',
+          memo: Memo.text('deposit-1'),
         }),
       ).toThrow(StellarKitError);
     });
@@ -170,6 +205,59 @@ describe('Soroban Helpers', () => {
         code: StellarErrorCode.SIMULATION_FAILED,
       });
     });
+
+    it('returns success with no decoded result when simulation has no return value', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '5',
+          latestLedger: 1000,
+          minResourceFee: '10',
+          transactionData: {},
+        }),
+      } as unknown as rpc.Server;
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'ping',
+        source: validAccount,
+        sourceSequence: '0',
+        network: 'testnet',
+      });
+
+      const res = await simulateContractCall({
+        transaction: tx,
+        network: 'testnet',
+        server: mockServer,
+      });
+
+      expect(res.status).toBe('success');
+      if (res.status === 'success') {
+        expect(res.retval).toBeUndefined();
+        expect(res.decodedResult).toBeUndefined();
+      }
+    });
+
+    it('throws RESTORE_REQUIRED when a read-only call needs state restoration', async () => {
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          id: '6',
+          latestLedger: 1000,
+          minResourceFee: '100',
+          transactionData: {},
+          restorePreamble: { minResourceFee: '500', transactionData: {} },
+        }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        readContract({
+          contractId: validContractId,
+          method: 'balance',
+          network: 'testnet',
+          server: mockServer,
+        }),
+      ).rejects.toMatchObject({
+        code: StellarErrorCode.RESTORE_REQUIRED,
+      });
+    });
   });
 
   describe('prepareContractTx', () => {
@@ -196,6 +284,41 @@ describe('Soroban Helpers', () => {
       ).rejects.toMatchObject({
         code: StellarErrorCode.RESTORE_REQUIRED,
       });
+    });
+
+    it('assembles the prepared transaction after a successful simulation', async () => {
+      const sorobanData = new xdr.SorobanTransactionData({
+        ext: xdr.SorobanTransactionDataExt.v0(),
+        resources: new xdr.SorobanResources({
+          footprint: new xdr.LedgerFootprint({ readOnly: [], readWrite: [] }),
+          instructions: 0,
+          diskReadBytes: 0,
+          writeBytes: 0,
+        }),
+        resourceFee: 100n,
+      });
+      const mockServer = {
+        simulateTransaction: vi.fn().mockResolvedValue({
+          _parsed: true,
+          id: '7',
+          latestLedger: 1000,
+          minResourceFee: '100',
+          transactionData: { build: () => sorobanData },
+          result: { retval: jsToScVal(1, 'u32'), auth: [] },
+        }),
+      } as unknown as rpc.Server;
+
+      const prepared = await prepareContractTx({
+        contractId: validContractId,
+        method: 'increment',
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+        server: mockServer,
+      });
+
+      expect(prepared).toBeInstanceOf(Transaction);
+      expect(prepared.operations).toHaveLength(1);
     });
   });
 
@@ -268,6 +391,68 @@ describe('Soroban Helpers', () => {
           maxAttempts: 2,
         }),
       ).rejects.toMatchObject({ code: StellarErrorCode.TX_EXPIRED });
+    });
+
+    it('throws when the transaction fails on-chain', async () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'increment',
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+      });
+      const failedServer = {
+        sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'failedhash' }),
+        getTransaction: vi.fn().mockResolvedValue({
+          status: rpc.Api.GetTransactionStatus.FAILED,
+          ledger: 12,
+        }),
+      } as unknown as rpc.Server;
+
+      await expect(
+        submitAndPollTx({
+          transaction: tx,
+          network: 'testnet',
+          server: failedServer,
+          pollIntervalMs: 0,
+          maxAttempts: 2,
+        }),
+      ).rejects.toMatchObject({ code: StellarErrorCode.SIMULATION_FAILED });
+    });
+
+    it('accepts a base64 XDR string, waits between polls, and handles missing return values', async () => {
+      const tx = buildInvokeContractTx({
+        contractId: validContractId,
+        method: 'increment',
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+      });
+      const mockServer = {
+        sendTransaction: vi.fn().mockResolvedValue({ status: 'PENDING', hash: 'delayhash' }),
+        getTransaction: vi
+          .fn()
+          .mockResolvedValueOnce({ status: rpc.Api.GetTransactionStatus.NOT_FOUND })
+          .mockResolvedValueOnce({
+            status: rpc.Api.GetTransactionStatus.SUCCESS,
+            ledger: 55,
+          }),
+      } as unknown as rpc.Server;
+
+      const result = await submitAndPollTx<number>({
+        transaction: tx.toXDR(),
+        network: 'testnet',
+        rpcUrl: 'https://rpc.example.com',
+        server: mockServer,
+        pollIntervalMs: 1,
+        maxAttempts: 3,
+      });
+
+      expect(result.hash).toBe('delayhash');
+      expect(result.ledger).toBe(55);
+      expect(result.returnValue).toBeUndefined();
+      expect(result.decodedResult).toBeUndefined();
+      expect(mockServer.getTransaction).toHaveBeenCalledTimes(2);
     });
   });
 });

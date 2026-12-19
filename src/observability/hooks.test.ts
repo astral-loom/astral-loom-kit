@@ -234,4 +234,32 @@ describe('observability hooks (StellarKitHooks & createHookRegistry)', () => {
       }),
     );
   });
+
+  it('handles missing hooks on an empty registry and forwards every lifecycle event', () => {
+    expect(() => invokeHookSafely(undefined, { ok: true })).not.toThrow();
+
+    const empty = createHookRegistry();
+    const sampleError = new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'failure');
+    expect(() => {
+      empty.onSimulationStart!({ network: 'testnet', timestamp: 1 });
+      empty.onSimulationEnd!({ network: 'testnet', status: 'success', durationMs: 1 });
+      empty.onTxSubmitted!({ network: 'testnet', hash: 'h', timestamp: 1 });
+      empty.onTxConfirmed!({ network: 'testnet', hash: 'h', durationMs: 1, status: 'SUCCESS' });
+      empty.onError!({ operation: 'op', error: sampleError });
+    }).not.toThrow();
+
+    const onSimulationEnd = vi.fn();
+    const onError = vi.fn();
+    const registry = createHookRegistry({ onSimulationEnd, onError });
+
+    registry.onSimulationEnd!({ network: 'testnet', status: 'restore', durationMs: 12 });
+    expect(onSimulationEnd).toHaveBeenCalledWith({
+      network: 'testnet',
+      status: 'restore',
+      durationMs: 12,
+    });
+
+    registry.onError!({ operation: 'op', error: sampleError });
+    expect(onError).toHaveBeenCalledWith({ operation: 'op', error: sampleError });
+  });
 });

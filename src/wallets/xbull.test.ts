@@ -82,6 +82,36 @@ describe('XBullAdapter', () => {
     );
   });
 
+  it('falls back to getPublicKey when connect returns an empty string and rejects missing keys', async () => {
+    const pubkey = Keypair.random().publicKey();
+    mockSdk.connect.mockResolvedValueOnce('');
+    mockSdk.getPublicKey.mockResolvedValueOnce(pubkey);
+    await expect(adapter.connect()).resolves.toBe(pubkey);
+
+    mockSdk.connect.mockResolvedValueOnce('');
+    mockSdk.getPublicKey.mockResolvedValueOnce('');
+    await expect(adapter.connect()).rejects.toMatchObject({
+      code: StellarErrorCode.UNKNOWN_ERROR,
+      message: 'xBull did not return a public key.',
+    });
+  });
+
+  it('returns null for empty keys and falls back to the cached key when getPublicKey throws', async () => {
+    mockSdk.getPublicKey.mockResolvedValueOnce('');
+    await expect(adapter.getPublicKey()).resolves.toBeNull();
+
+    const pubkey = Keypair.random().publicKey();
+    mockSdk.connect.mockResolvedValueOnce(pubkey);
+    await adapter.connect();
+
+    mockSdk.getPublicKey.mockRejectedValueOnce(new Error('Extension disconnected'));
+    await expect(adapter.getPublicKey()).resolves.toBe(pubkey);
+
+    adapter.disconnect();
+    mockSdk.getPublicKey.mockRejectedValueOnce(new Error('Extension disconnected'));
+    await expect(adapter.getPublicKey()).resolves.toBeNull();
+  });
+
   it('maps user rejection errors cleanly', async () => {
     mockSdk.connect.mockRejectedValueOnce(new Error('User rejected the request'));
 
