@@ -261,11 +261,11 @@ export function streamAccountPayments(options: StreamAccountPaymentsOptions): ()
   const horizonServer = resolveHorizonServer(network, server);
 
   return createResilientStream<HorizonPaymentRecord>({
-    cursor,
-    signal,
-    maxReconnectAttempts,
-    baseReconnectDelayMs,
-    maxReconnectDelayMs,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(maxReconnectAttempts !== undefined ? { maxReconnectAttempts } : {}),
+    ...(baseReconnectDelayMs !== undefined ? { baseReconnectDelayMs } : {}),
+    ...(maxReconnectDelayMs !== undefined ? { maxReconnectDelayMs } : {}),
     onRecord: onPayment,
     onError,
     getPagingToken: (record) =>
@@ -310,11 +310,11 @@ export function streamLedgers(options: StreamLedgersOptions): () => void {
   const horizonServer = resolveHorizonServer(network, server);
 
   return createResilientStream<HorizonLedgerRecord>({
-    cursor,
-    signal,
-    maxReconnectAttempts,
-    baseReconnectDelayMs,
-    maxReconnectDelayMs,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+    ...(maxReconnectAttempts !== undefined ? { maxReconnectAttempts } : {}),
+    ...(baseReconnectDelayMs !== undefined ? { baseReconnectDelayMs } : {}),
+    ...(maxReconnectDelayMs !== undefined ? { maxReconnectDelayMs } : {}),
     onRecord: (record) => onLedger(normalizeLedgerRecord(record)),
     onError,
     getPagingToken: (record) =>
