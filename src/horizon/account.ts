@@ -93,14 +93,7 @@ export async function fetchAccountSummary(options: AccountSummaryOptions): Promi
       );
     }
 
-    const native = nativeBalances[0];
-
-    if (!native) {
-      throw new StellarKitError(
-        StellarErrorCode.RPC_ERROR,
-        'Horizon must return exactly one native XLM balance.',
-      );
-    }
+    const native = nativeBalances[0]!;
 
     const totalXlm = xlmToStroops(native.balance);
     const sellingLiabilitiesXlm = xlmToStroops(native.selling_liabilities ?? '0');
