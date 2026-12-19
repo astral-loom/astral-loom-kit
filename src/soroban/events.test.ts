@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Contract, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
-import { decodeContractEvent, subscribeContractEvents } from './events';
+import {
+  decodeContractEvent,
+  getContractEvents,
+  pollContractEvents,
+  subscribeContractEvents,
+} from './events';
 
 const CONTRACT_ID = 'CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE';
 
@@ -279,5 +284,208 @@ describe('subscribeContractEvents', () => {
         expect((error as StellarKitError).code).toBe(StellarErrorCode.INVALID_INPUT);
       }
     }
+  });
+
+  it('deduplicates events across overlapping polls and applies exponential backoff', async () => {
+    vi.useFakeTimers();
+    const server = createServerMock();
+    server.getEvents
+      .mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce(makeResponse(['ev-1', 'ev-2'], 'cursor-1'))
+      .mockResolvedValueOnce(makeResponse(['ev-2', 'ev-3'], 'cursor-2'));
+    const onEvent = vi.fn();
+    const onError = vi.fn();
+
+    const subscription = subscribeContractEvents({
+      network: 'testnet',
+      server: server as unknown as rpc.Server,
+      pollIntervalMs: 100,
+      maxBackoffMs: 250,
+      onEvent,
+      onError,
+    });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(server.getEvents).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(server.getEvents).toHaveBeenCalledTimes(2);
+    expect(onEvent.mock.calls.map((call) => call[0].id)).toEqual(['ev-1', 'ev-2']);
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(server.getEvents).toHaveBeenCalledTimes(3);
+    expect(onEvent.mock.calls.map((call) => call[0].id)).toEqual(['ev-1', 'ev-2', 'ev-3']);
+
+    subscription.unsubscribe();
+  });
+});
+
+describe('getContractEvents', () => {
+  it('decodes contract, system, and diagnostic events with BigInt and raw XDR', async () => {
+    const server = createServerMock();
+    const big = nativeToScVal(9007199254740993n, { type: 'i128' });
+    const rawEvents = [
+      makeRawEvent('ev-contract', 42),
+      {
+        ...makeRawEvent('ev-system'),
+        type: 'system',
+        contractId: undefined,
+        value: big,
+      },
+      {
+        ...makeRawEvent('ev-diag'),
+        type: 'diagnostic' as const,
+        contractId: undefined,
+      },
+    ]; // prettier-ignore
+    server.getEvents.mockResolvedValueOnce({
+      events: rawEvents,
+      cursor: 'cursor-1',
+      latestLedger: 200,
+      oldestLedger: 1,
+      latestLedgerCloseTime: '2026-12-17T00:00:00Z',
+      oldestLedgerCloseTime: '2026-12-16T00:00:00Z',
+    });
+
+    const page = await getContractEvents({
+      network: 'testnet',
+      server: server as unknown as rpc.Server,
+      contractIds: [CONTRACT_ID],
+      startLedger: 100,
+      topics: [['swap']],
+      limit: 3,
+    });
+
+    expect(server.getEvents).toHaveBeenCalledWith({
+      filters: [
+        {
+          type: 'contract',
+          contractIds: [CONTRACT_ID],
+          topics: [[nativeToScVal('swap', { type: 'symbol' }).toXDR('base64')]],
+        },
+      ],
+      startLedger: 100,
+      limit: 3,
+    });
+    expect(page.events).toHaveLength(3);
+    expect(page.events[0].topic).toEqual(['swap']);
+    expect(page.events[0].value).toBe(42n);
+    expect(page.events[0].rawTopic).toHaveLength(1);
+    expect(page.events[0].rawValue).toBe(rawEvents[0].value);
+    expect(page.events[1].value).toBe(9007199254740993n);
+    expect(page.events[2].type).toBe('diagnostic');
+    expect(page.latestLedger).toBe(200);
+    expect(page.cursor).toBe('cursor-1');
+    expect(page.hasMore).toBe(true);
+  });
+
+  it('supports fetchNextPage cursor continuation', async () => {
+    const server = createServerMock();
+    server.getEvents
+      .mockResolvedValueOnce(makeResponse(['ev-1'], 'cursor-1'))
+      .mockResolvedValueOnce(makeResponse(['ev-2'], 'cursor-2'));
+
+    const page = await getContractEvents({
+      network: 'testnet',
+      server: server as unknown as rpc.Server,
+      cursor: 'cursor-0',
+      limit: 1,
+    });
+    expect(server.getEvents).toHaveBeenNthCalledWith(1, {
+      filters: [{}],
+      cursor: 'cursor-0',
+      limit: 1,
+    });
+    expect(server.getLatestLedger).not.toHaveBeenCalled();
+
+    const next = await page.fetchNextPage();
+    expect(server.getEvents).toHaveBeenNthCalledWith(2, {
+      filters: [{}],
+      cursor: 'cursor-1',
+      limit: 1,
+    });
+    expect(next.events.map((event) => event.id)).toEqual(['ev-2']);
+    expect(next.cursor).toBe('cursor-2');
+  });
+
+  it('maps invalid contract IDs and RPC failures to StellarKitError', async () => {
+    await expect(
+      getContractEvents({ network: 'testnet', contractIds: ['not-a-contract'] }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.INVALID_INPUT });
+
+    const server = createServerMock();
+    server.getEvents.mockRejectedValueOnce({ status: 503 });
+    await expect(
+      getContractEvents({ network: 'testnet', server: server as unknown as rpc.Server }),
+    ).rejects.toMatchObject({ code: StellarErrorCode.NETWORK_UNAVAILABLE });
+  });
+
+  it('rejects invalid pagination options', async () => {
+    for (const options of [{ limit: 0 }, { startLedger: 0 }, { cursor: ' ' }]) {
+      await expect(getContractEvents({ network: 'testnet', ...options })).rejects.toBeInstanceOf(
+        StellarKitError,
+      );
+    }
+  });
+});
+
+describe('pollContractEvents', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('yields only unseen events and recovers after failures', async () => {
+    vi.useFakeTimers();
+    const server = createServerMock();
+    server.getEvents
+      .mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce(makeResponse(['ev-1', 'ev-2'], 'cursor-1'))
+      .mockResolvedValueOnce(makeResponse(['ev-2', 'ev-3'], 'cursor-2'));
+    const onError = vi.fn();
+    const controller = new AbortController();
+    const iterator = pollContractEvents({
+      network: 'testnet',
+      server: server as unknown as rpc.Server,
+      pollIntervalMs: 100,
+      signal: controller.signal,
+      onError,
+    });
+
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(100);
+    const first = await pending;
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(first.value?.map((event) => event.id)).toEqual(['ev-1', 'ev-2']);
+
+    const pendingSecond = iterator.next();
+    await vi.advanceTimersByTimeAsync(100);
+    const second = await pendingSecond;
+    expect(second.value?.map((event) => event.id)).toEqual(['ev-3']);
+
+    controller.abort();
+    await iterator.return(undefined);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops immediately when the signal is already aborted', async () => {
+    vi.useFakeTimers();
+    const server = createServerMock();
+    const controller = new AbortController();
+    controller.abort();
+    const iterator = pollContractEvents({
+      network: 'testnet',
+      server: server as unknown as rpc.Server,
+      signal: controller.signal,
+    });
+    const result = await iterator.next();
+    expect(result.done).toBe(true);
+    expect(server.getEvents).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects invalid options with StellarKitError', () => {
+    expect(() => pollContractEvents({ network: 'testnet', limit: 0 })).toThrow(StellarKitError);
   });
 });
