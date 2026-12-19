@@ -31,20 +31,19 @@ export class TransactionPipeline {
   constructor(params: TransactionPipelineParams) {
     this.params = {
       ...params,
-      preconditions:
-        params.preconditions === undefined
-          ? undefined
-          : {
+      ...(params.preconditions !== undefined
+        ? {
+            preconditions: {
               ...params.preconditions,
-              ledgerBounds:
-                params.preconditions.ledgerBounds === undefined
-                  ? undefined
-                  : { ...params.preconditions.ledgerBounds },
-              extraSigners:
-                params.preconditions.extraSigners === undefined
-                  ? undefined
-                  : [...params.preconditions.extraSigners],
+              ...(params.preconditions.ledgerBounds !== undefined
+                ? { ledgerBounds: { ...params.preconditions.ledgerBounds } }
+                : {}),
+              ...(params.preconditions.extraSigners !== undefined
+                ? { extraSigners: [...params.preconditions.extraSigners] }
+                : {}),
             },
+          }
+        : {}),
     };
   }
 
@@ -98,7 +97,7 @@ export class TransactionPipeline {
     return this.append(() =>
       Operation.changeTrust({
         asset: new Asset(params.assetCode, params.assetIssuer),
-        limit: params.limit,
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
       }),
     );
   }
