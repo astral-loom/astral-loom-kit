@@ -11,7 +11,6 @@ import { buildAndSignTransaction, buildPayment } from '../transactions/helpers';
 import { StellarErrorCode, StellarKitError } from '../errors/mapper';
 import type { WalletAdapter } from '../wallets/adapters';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);

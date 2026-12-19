@@ -3,7 +3,6 @@ import { Contract, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
 import { decodeContractEvent, subscribeContractEvents } from './events';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);

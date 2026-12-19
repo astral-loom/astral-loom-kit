@@ -21,7 +21,6 @@ import {
 import { buildInvokeContractTx } from '../soroban/helpers';
 import { StellarKitError } from '../errors';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);
@@ -40,11 +39,27 @@ const conditions: TransactionPreconditionsInput = {
 };
 const factories = [
   (preconditions?: TransactionPreconditionsInput) =>
-    buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM', ...(preconditions === undefined ? {} : { preconditions }) }),
+    buildPayment({
+      ...common,
+      destination,
+      amount: '1',
+      assetCode: 'XLM',
+      ...(preconditions === undefined ? {} : { preconditions }),
+    }),
   (preconditions?: TransactionPreconditionsInput) =>
-    buildCreateAccount({ ...common, destination, startingBalance: '2', ...(preconditions === undefined ? {} : { preconditions }) }),
+    buildCreateAccount({
+      ...common,
+      destination,
+      startingBalance: '2',
+      ...(preconditions === undefined ? {} : { preconditions }),
+    }),
   (preconditions?: TransactionPreconditionsInput) =>
-    buildTrustline({ ...common, assetCode: 'USD', assetIssuer: issuer, ...(preconditions === undefined ? {} : { preconditions }) }),
+    buildTrustline({
+      ...common,
+      assetCode: 'USD',
+      assetIssuer: issuer,
+      ...(preconditions === undefined ? {} : { preconditions }),
+    }),
   (preconditions?: TransactionPreconditionsInput) =>
     buildBatchPayment({
       ...common,
@@ -91,9 +106,15 @@ describe('CAP-21 preconditions', () => {
   });
   it('preserves the full uint64 sequence-age range without numeric truncation', () => {
     const max = (1n << 64n) - 1n;
-    expect(getTestItem(factories, 0)({ minAccountSequenceAge: max }).minAccountSequenceAge).toBe(max);
-    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: max + 1n })).toThrow(StellarKitError);
-    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: -1n })).toThrow(StellarKitError);
+    expect(getTestItem(factories, 0)({ minAccountSequenceAge: max }).minAccountSequenceAge).toBe(
+      max,
+    );
+    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: max + 1n })).toThrow(
+      StellarKitError,
+    );
+    expect(() => getTestItem(factories, 0)({ minAccountSequenceAge: -1n })).toThrow(
+      StellarKitError,
+    );
   });
   it('allows zero-valued constraints, unbounded ledgers, and explicit infinite timeout', () => {
     const builder = new TransactionBuilder(new Account(source, '1'), {
@@ -111,9 +132,7 @@ describe('CAP-21 preconditions', () => {
       },
       0,
     )
-      .addOperation(
-        Operation.payment({ destination, asset: Asset.native(), amount: '1' }),
-      )
+      .addOperation(Operation.payment({ destination, asset: Asset.native(), amount: '1' }))
       .build();
     expect(tx.timeBounds?.maxTime).toBe('0');
     expect(tx.minAccountSequenceAge).toBe(0n);

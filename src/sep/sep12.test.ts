@@ -2,7 +2,6 @@ import { StellarToml } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Sep12Client, StellarKitError, StellarErrorCode } from '../index';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);
@@ -61,7 +60,9 @@ describe('SEP-12', () => {
       TRANSFER_SERVER: 'https://fallback.example',
     });
     await client.deleteCustomer('account', 'test');
-    expect(String(getTestItem(send.mock.calls, 0)[0])).toBe('https://fallback.example/customer/account');
+    expect(String(getTestItem(send.mock.calls, 0)[0])).toBe(
+      'https://fallback.example/customer/account',
+    );
     expect(getTestItem(send.mock.calls, 0)[1]?.method).toBe('DELETE');
   });
   it('verifies customer fields', async () => {

@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { FailoverHorizonClient, FailoverNetworkClient, FailoverSorobanClient } from './failover';
 import { StellarErrorCode, StellarKitError } from '../errors/mapper';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);

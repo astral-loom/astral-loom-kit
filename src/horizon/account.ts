@@ -76,18 +76,32 @@ export async function fetchAccountSummary(options: AccountSummaryOptions): Promi
         'Horizon returned invalid reserve counts.',
       );
     const reserveUnits = 2n + BigInt(subentries) + BigInt(sponsoring) - BigInt(sponsored);
-    if (reserveUnits < 0n)
+
+    if (reserveUnits < 0n) {
       throw new StellarKitError(
         StellarErrorCode.RPC_ERROR,
         'Horizon returned inconsistent sponsorship counts.',
       );
-    const natives = account.balances.filter((balance) => balance.asset_type === 'native');
-    if (natives.length !== 1)
+    }
+
+    const nativeBalances = account.balances.filter((balance) => balance.asset_type === 'native');
+
+    if (nativeBalances.length !== 1) {
       throw new StellarKitError(
         StellarErrorCode.RPC_ERROR,
         'Horizon must return exactly one native XLM balance.',
       );
-    const native = natives[0];
+    }
+
+    const native = nativeBalances[0];
+
+    if (!native) {
+      throw new StellarKitError(
+        StellarErrorCode.RPC_ERROR,
+        'Horizon must return exactly one native XLM balance.',
+      );
+    }
+
     const totalXlm = xlmToStroops(native.balance);
     const sellingLiabilitiesXlm = xlmToStroops(native.selling_liabilities ?? '0');
     if (totalXlm < 0n || sellingLiabilitiesXlm < 0n || !/^\d+$/.test(account.sequence))

@@ -13,7 +13,6 @@ import {
 } from '../horizon/streams';
 import { buildInvokeContractTx, submitAndPollTx } from '../soroban/helpers';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);

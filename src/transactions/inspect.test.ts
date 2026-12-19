@@ -15,7 +15,6 @@ import { inspectTransactionXdr } from './inspect';
 import { buildBatchPayment, buildPayment } from './helpers';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
-
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new Error(`Expected test item at index ${index}`);
