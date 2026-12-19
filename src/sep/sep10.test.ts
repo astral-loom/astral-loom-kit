@@ -125,6 +125,42 @@ describe('SEP-0010 Web Authentication client', () => {
     expect(adapter.signTransaction).not.toHaveBeenCalled();
   });
 
+  it('rejects a challenge response for a different network before wallet signing', async () => {
+    const challengeXdr = WebAuth.buildChallengeTx(
+      serverKeypair,
+      clientKeypair.publicKey(),
+      domain,
+      300,
+      Networks.TESTNET,
+      'auth.example.com',
+    );
+    const adapter = createMockAdapter(clientKeypair);
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          transaction: challengeXdr,
+          network_passphrase: Networks.PUBLIC,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      authenticateSep10({
+        domain,
+        adapter,
+        network: 'testnet',
+        webAuthEndpoint,
+        signingKey: serverKeypair.publicKey(),
+        fetchFn,
+      }),
+    ).rejects.toMatchObject({
+      code: StellarErrorCode.BAD_AUTH,
+    });
+
+    expect(adapter.signTransaction).not.toHaveBeenCalled();
+  });
+
   it('maps wallet rejection through mapStellarError', async () => {
     const challengeXdr = WebAuth.buildChallengeTx(
       serverKeypair,

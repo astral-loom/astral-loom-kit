@@ -201,6 +201,7 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
+- [Security model and pre-mainnet checklist](docs/SECURITY_MODEL.md)
 ## Testing utilities
 
 `astral-loom-kit/testing` ships in-memory test doubles for wallet adapters, Soroban RPC, and Horizon. The subpath is built separately from the main entry point so mocks never inflate production bundles.
