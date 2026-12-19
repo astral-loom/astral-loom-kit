@@ -8,3 +8,6 @@ export * from './resources';
 export * from './batch';
 export * from './footprint-diff';
 export * from './auth-orchestrator';
+export * from './diagnostics';
+export * from './spec-encoder';
+export * from './sac';
