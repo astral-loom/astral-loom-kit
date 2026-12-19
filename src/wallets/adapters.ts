@@ -1,6 +1,6 @@
 import { Transaction } from '@stellar/stellar-sdk';
 import { CustomNetworkName, getNetwork, NetworkName } from '../network';
-import { mapStellarError } from '../errors';
+import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 /**
@@ -25,6 +25,12 @@ export interface WalletAdapter {
    * as a promise, as `WatchableWalletAdapter` already allows.
    */
   getNetwork?(): Promise<NetworkName | string | null> | NetworkName | string | null;
+  /**
+   * Optional: signs `message` per SEP-53 and returns the base64 Ed25519 signature. Pass
+   * `address` to require a particular account; a signature from another one is refused.
+   * Check it with `verifySep53Message`.
+   */
+  signMessage?(message: string, options?: { address?: string }): Promise<string>;
 }
 
 type FreighterError = string | { code?: number; message?: string };
@@ -41,6 +47,14 @@ interface FreighterModule {
   getNetwork?: () => Promise<{
     network: string;
     networkPassphrase: string;
+    error?: FreighterError;
+  }>;
+  signMessage?: (
+    message: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ) => Promise<{
+    signedMessage: string | Uint8Array | null;
+    signerAddress: string;
     error?: FreighterError;
   }>;
 }
@@ -113,6 +127,55 @@ export class FreighterAdapter implements WalletAdapter {
           throw new Error(extractFreighterError(response.error));
         }
         return response.signedTxXdr;
+      });
+    } catch (error) {
+      throw mapStellarError(error);
+    }
+  }
+
+  /**
+   * The base64 SEP-53 signature of `message`. Freighter API v4 returns base64 and v3 a Buffer;
+   * both come back as base64. A signature from an account other than `options.address` is refused.
+   */
+  async signMessage(message: string, options: { address?: string } = {}): Promise<string> {
+    try {
+      return await this.signingGuard.run(async () => {
+        const freighter = await this.getFreighter();
+        if (!freighter.signMessage) {
+          throw new StellarKitError(
+            StellarErrorCode.WALLET_NOT_INSTALLED,
+            'This version of Freighter cannot sign messages.',
+          );
+        }
+        const response = await freighter.signMessage(
+          message,
+          options.address ? { address: options.address } : {},
+        );
+        if (response.error) {
+          const code = typeof response.error === 'object' ? response.error.code : undefined;
+          if (code === -4) {
+            throw new StellarKitError(
+              StellarErrorCode.USER_REJECTED,
+              extractFreighterError(response.error),
+            );
+          }
+          throw new Error(extractFreighterError(response.error));
+        }
+        if (
+          options.address &&
+          response.signerAddress &&
+          response.signerAddress !== options.address
+        ) {
+          throw new StellarKitError(
+            StellarErrorCode.BAD_AUTH,
+            `Freighter signed with ${response.signerAddress}, not the requested ${options.address}.`,
+          );
+        }
+        const signed = response.signedMessage;
+        if (!signed) {
+          throw new Error('Freighter did not return a signature.');
+        }
+        return typeof signed === 'string' ? signed : Buffer.from(signed).toString('base64');
       });
     } catch (error) {
       throw mapStellarError(error);

@@ -68,6 +68,22 @@ import { assertWalletNetworkMatch, FreighterAdapter } from 'astral-loom-kit';
 await assertWalletNetworkMatch(new FreighterAdapter(), 'testnet');
 ```
 
+## Sign a message
+
+`signMessage(message, { address })` returns a base64 SEP-53 signature:
+the Ed25519 signature of SHA-256 over `"Stellar Signed Message:\n"` and the
+message. `KeypairAdapter`, `FreighterAdapter` and `AlbedoAdapter` implement it.
+Albedo's signature is checked before it is returned, and refused with
+`INVALID_INPUT` if it is not a SEP-53 signature of the message. Check a
+signature on the server with `verifySep53Message`. A tampered message or
+another key gives `false`; a malformed signature throws `INVALID_INPUT`.
+
+```ts
+import { verifySep53Message } from 'astral-loom-kit';
+
+const ok = verifySep53Message({ publicKey, message: challenge, signature });
+```
+
 ## Test the boundary
 
 Inject a provider with a deferred sign promise. Assert that a second prompt
