@@ -6,7 +6,7 @@ export interface FederationOptions {
   /** Injectable fetch implementation for deterministic tests. */
   fetchFn?: typeof fetch;
   /** Optional AbortSignal to cancel the network requests. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** Explicitly opt in to plain HTTP endpoints. Defaults to false (HTTPS only). */
   allowHttp?: boolean;
 }
@@ -94,18 +94,14 @@ async function queryFederationServer(
 ): Promise<FederationRecord> {
   const { fetchFn = fetch, signal, allowHttp = false } = options;
 
-  const toml = await fetchStellarToml(domain, {
-    fetchFn,
-    ...(signal !== undefined ? { signal } : {}),
-    allowHttp,
-  });
+  const toml = await fetchStellarToml(domain, { fetchFn, signal, allowHttp });
   const endpoint = validateFederationServerUrl(toml.FEDERATION_SERVER, allowHttp);
   endpoint.searchParams.set('q', query);
   endpoint.searchParams.set('type', type);
 
   let response: Response;
   try {
-    response = await fetchFn(endpoint.toString(), signal !== undefined ? { signal } : undefined);
+    response = await fetchFn(endpoint.toString(), { signal: signal ?? null });
   } catch (error) {
     throw mapStellarError(error);
   }
