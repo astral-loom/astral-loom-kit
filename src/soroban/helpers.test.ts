@@ -331,7 +331,7 @@ describe('extendFootprintTtl helpers', () => {
 
     expect(tx).toBeInstanceOf(Transaction);
     expect(tx.operations).toHaveLength(1);
-    expect(tx.operations[0].type).toBe('extendFootprintTtl');
+    expect(tx.operations[0]?.type).toBe('extendFootprintTtl');
     expect((tx.operations[0] as unknown as { extendTo: number }).extendTo).toBe(500);
   });
 
@@ -377,7 +377,7 @@ describe('extendFootprintTtl helpers', () => {
     });
 
     expect(tx).toBeInstanceOf(Transaction);
-    expect(tx.operations[0].type).toBe('extendFootprintTtl');
+    expect(tx.operations[0]?.type).toBe('extendFootprintTtl');
     expect(BigInt(tx.fee)).toBeGreaterThan(0n);
   });
 
@@ -463,7 +463,7 @@ describe('prepareAndRestoreContractTx', () => {
     expect(result.restored).toBe(true);
     expect(result.restoreReceipt?.hash).toBe('restore-hash');
     expect(result.preparedTx).toBeInstanceOf(Transaction);
-    expect(restoreTxArg?.operations[0].type).toBe('restoreFootprint');
+    expect(restoreTxArg?.operations[0]?.type).toBe('restoreFootprint');
     expect(onRestoreRequired).toHaveBeenCalledTimes(1);
     expect(simulate).toHaveBeenCalledTimes(2);
   });
