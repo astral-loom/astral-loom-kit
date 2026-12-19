@@ -49,7 +49,10 @@ class SeededRng {
   }
 
   pick<T>(items: readonly T[]): T {
-    return items[this.nextInt(0, items.length - 1)];
+    if (items.length === 0) throw new Error('Cannot pick from an empty collection');
+    const item = items[this.nextInt(0, items.length - 1)];
+    if (item === undefined) throw new Error('Random selection was out of bounds');
+    return item;
   }
 
   /** Returns an unsigned BigInt with exact `bits` bit-width in [0, 2^bits - 1]. */
