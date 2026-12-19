@@ -6,9 +6,9 @@ export interface RegisteredAsset {
   readonly code?: string;
   readonly issuer?: string;
   readonly contractId: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly icon?: string;
+  readonly name?: string | undefined;
+  readonly domain?: string | undefined;
+  readonly icon?: string | undefined;
   readonly decimals: number;
 }
 
@@ -38,9 +38,9 @@ function parseAsset(value: unknown, passphrase: string): RegisteredAsset | undef
   if (icon !== undefined && typeof icon !== 'string') return;
   if (contract !== undefined && contract !== contractId) return;
   const metadata = {
-    ...(name !== undefined ? { name } : {}),
-    ...(domain !== undefined ? { domain } : {}),
-    ...(icon !== undefined ? { icon: secureUrl(icon) } : {}),
+    name,
+    domain,
+    icon: icon === undefined ? undefined : secureUrl(icon),
     decimals,
   };
   if (
