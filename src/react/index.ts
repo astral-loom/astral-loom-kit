@@ -8,3 +8,8 @@ export {
 } from './useWallet';
 export * from './useSorobanMutation';
 export * from './useTransactionStatus';
+export {
+  useContractEvents,
+  type UseContractEventsOptions,
+  type UseContractEventsResult,
+} from './useContractEvents';

@@ -34,12 +34,20 @@ function toAbortError(reason: unknown, timedOut: boolean, timeoutMs?: number): S
  * and optional `timeoutMs`, ensuring all timers and listeners are cleaned up.
  */
 export function createManagedAbortContext(options?: CancellationOptions): ManagedAbortContext {
+  const timeoutMs = options?.timeoutMs;
+
+  // Validate before registering any external listeners so invalid options cannot leak them.
+  if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs < 0)) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `timeoutMs must be a non-negative finite number, received: ${String(timeoutMs)}`,
+    );
+  }
+
   const controller = new AbortController();
+  const externalSignal = options?.signal;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const externalSignal = options?.signal;
-  const timeoutMs = options?.timeoutMs;
 
   const onExternalAbort = (): void => {
     if (!controller.signal.aborted) {
@@ -56,12 +64,6 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
   }
 
   if (timeoutMs !== undefined && !controller.signal.aborted) {
-    if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
-      throw new StellarKitError(
-        StellarErrorCode.INVALID_INPUT,
-        `timeoutMs must be a non-negative finite number, received: ${String(timeoutMs)}`,
-      );
-    }
     if (timeoutMs === 0) {
       timedOut = true;
       controller.abort(
@@ -72,6 +74,7 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
       );
     } else {
       timer = setTimeout(() => {
+        timer = undefined;
         timedOut = true;
         if (!controller.signal.aborted) {
           controller.abort(
@@ -96,13 +99,24 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
 
   const race = <T>(promise: Promise<T>): Promise<T> => {
     if (controller.signal.aborted) {
-      // Prevent unhandled rejection if caller's promise later rejects
+      // Prevent unhandled rejection if caller's promise later rejects.
       promise.catch(() => {});
       return Promise.reject(getAbortError());
     }
 
     return new Promise<T>((resolve, reject) => {
+      let settled = false;
+
+      const removeAbortListener = (): void => {
+        controller.signal.removeEventListener('abort', onAbort);
+      };
+
       const onAbort = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        removeAbortListener();
         reject(getAbortError());
       };
 
@@ -110,16 +124,20 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
 
       promise.then(
         (value) => {
-          controller.signal.removeEventListener('abort', onAbort);
+          if (settled) {
+            return;
+          }
+          settled = true;
+          removeAbortListener();
           resolve(value);
         },
-        (err) => {
-          controller.signal.removeEventListener('abort', onAbort);
-          if (controller.signal.aborted) {
-            reject(getAbortError());
-          } else {
-            reject(err);
+        (error: unknown) => {
+          if (settled) {
+            return;
           }
+          settled = true;
+          removeAbortListener();
+          reject(controller.signal.aborted ? getAbortError() : error);
         },
       );
     });
@@ -134,15 +152,16 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
     }
 
     return new Promise<void>((resolve, reject) => {
-      const onAbort = (): void => {
-        clearTimeout(sleepTimer);
-        reject(getAbortError());
-      };
-
-      const sleepTimer = setTimeout(() => {
+      const sleepTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
         controller.signal.removeEventListener('abort', onAbort);
         resolve();
       }, ms);
+
+      const onAbort = (): void => {
+        clearTimeout(sleepTimer);
+        controller.signal.removeEventListener('abort', onAbort);
+        reject(getAbortError());
+      };
 
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -153,9 +172,7 @@ export function createManagedAbortContext(options?: CancellationOptions): Manage
       clearTimeout(timer);
       timer = undefined;
     }
-    if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
-    }
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   };
 
   return {
