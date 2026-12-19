@@ -303,7 +303,7 @@ export interface AnchorRequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
   json?: unknown;
   form?: Record<string, string | number | boolean | undefined>;
-  jwt?: string;
+  jwt?: string | undefined;
   fetchImpl?: typeof fetch | undefined;
 }
 
