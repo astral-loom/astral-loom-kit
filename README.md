@@ -201,7 +201,85 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
+## Testing utilities
 
+`astral-loom-kit/testing` ships in-memory test doubles for wallet adapters, Soroban RPC, and Horizon. The subpath is built separately from the main entry point so mocks never inflate production bundles.
+
+### MockWalletAdapter
+
+```typescript
+import { MockWalletAdapter } from 'astral-loom-kit/testing';
+import { Keypair } from '@stellar/stellar-sdk';
+
+const wallet = new MockWalletAdapter({ keypair: Keypair.random() });
+wallet.rejectNext('signTransaction', new Error('User rejected the request'));
+
+const publicKey = await wallet.connect();
+
+try {
+  await wallet.signTransaction(transaction, 'testnet');
+} catch (error) {
+  // StellarKitError with code USER_REJECTED
+}
+
+expect(wallet.calls.map((call) => call.method)).toContain('signTransaction');
+```
+
+Configure latency with `latencyMs: 50` or a per-method map, configure rejections in the constructor or with `rejectNext` / `rejectAll`, and inspect calls with `calls`, `getCalls`, `wasCalled`, and `callCount`. Signed envelopes use the provided `keypair`, so signatures verify against its public key.
+
+### MockSorobanServer
+
+```typescript
+import { MockSorobanServer } from 'astral-loom-kit/testing';
+import { jsToScVal, readContract, submitAndPollTx } from 'astral-loom-kit';
+
+const server = new MockSorobanServer({
+  simulation: { status: 'success', retval: jsToScVal(500n, 'i128') },
+  pollResponses: [{ status: 'NOT_FOUND' }, { status: 'SUCCESS', ledger: 1234 }],
+});
+
+const balance = await readContract<bigint>({
+  contractId: 'C...',
+  method: 'balance',
+  network: 'testnet',
+  server,
+});
+
+const receipt = await submitAndPollTx({
+  transaction: signedXdr,
+  network: 'testnet',
+  server,
+  pollIntervalMs: 0,
+});
+```
+
+Simulations support `'success'`, `'restore'`, and `'error'` statuses. Script responses with `simulation`, `queueSimulation`, `setSimulation`, `pollResponses`, `pollStatuses` (for example `['NOT_FOUND', 'SUCCESS']`), or the queue helper methods. The mock extends `rpc.Server`, so it can be passed directly to `readContract`, `prepareContractTx`, and `submitAndPollTx`.
+
+### MockHorizonServer
+
+```typescript
+import { MockHorizonServer } from 'astral-loom-kit/testing';
+
+const horizon = new MockHorizonServer({
+  ledger: 500,
+  accounts: {
+    'G...ACCOUNT': {
+      sequence: '42',
+      balances: [{ balance: '1000.0000000', asset_type: 'native' }],
+    },
+  },
+  feeStats: { last_ledger: '500' },
+  operations: [{ id: 'op-1', type: 'payment', transaction_hash: 'tx-1' }],
+  submitTransaction: { successful: true },
+});
+
+const account = await horizon.loadAccount('G...ACCOUNT');
+const stats = await horizon.feeStats();
+const page = await horizon.operations().forAccount('G...ACCOUNT').call();
+const result = await horizon.submitTransaction(signedTx);
+```
+
+Configure accounts, balances, fee stats, operations, errors, and submit responses (single values, queues, or handlers). Operations support `forAccount`, `forLedger`, `forTransaction`, `includeFailed`, `limit`, `order`, `cursor`, and `call`. Thrown errors remain raw so the code under test can map them through `mapStellarError`.
 ## Transaction composition and preconditions
 
 See the [helper guide](docs/TRANSACTION_BUILDERS.md) for API examples, validation rules and transaction semantics.
