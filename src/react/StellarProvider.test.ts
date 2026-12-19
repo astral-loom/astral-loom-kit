@@ -35,6 +35,7 @@ vi.mock('react', () => ({
   },
   useMemo: <T>(factory: () => T) => factory(),
   useCallback: <T>(fn: T) => fn,
+  useRef: <T>(initial: T) => ({ current: initial }),
   useEffect: (effect: () => void | (() => void)) => {
     const cleanup = effect();
     if (typeof cleanup === 'function') {
@@ -125,7 +126,10 @@ describe('StellarProvider & useStellarContext', () => {
     expect(initialCtx.network).toBe('testnet');
 
     initialCtx.setNetwork('mainnet');
-    expect(onNetworkChange).toHaveBeenCalledWith('mainnet');
+    expect(onNetworkChange).toHaveBeenCalledWith(
+      'mainnet',
+      expect.objectContaining({ name: 'mainnet' }),
+    );
     expect(walletOnNetworkChange).toHaveBeenCalledWith('mainnet');
 
     // Re-render with updated state

@@ -61,6 +61,28 @@ describe('computeSafeTimebounds', () => {
       computeSafeTimebounds({ network: 'testnet', server: server().instance, now: () => NaN }),
     ).rejects.toBeInstanceOf(StellarKitError);
   });
+  it('uses the injected Clock for deterministic local fallback bounds', async () => {
+    const clock = { now: vi.fn().mockReturnValue(ledgerTime * 1000) };
+    const error = new StellarKitError(StellarErrorCode.NETWORK_UNAVAILABLE, 'offline');
+
+    const result = await computeSafeTimebounds({
+      network: 'testnet',
+      server: server(null, error).instance,
+      allowLocalFallback: true,
+      clock,
+    });
+
+    expect(result).toEqual({
+      minTime: ledgerTime,
+      maxTime: ledgerTime + 180,
+      referenceTime: ledgerTime,
+      source: 'local',
+      clockSkewSeconds: null,
+      fallbackReason: 'offline',
+    });
+    expect(clock.now).toHaveBeenCalled();
+  });
+
   it('maps Horizon errors and never falls back without explicit permission', async () => {
     const error = new StellarKitError(StellarErrorCode.NETWORK_UNAVAILABLE, 'offline');
     await expect(

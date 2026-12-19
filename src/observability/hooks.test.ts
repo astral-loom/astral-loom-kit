@@ -11,6 +11,11 @@ import { buildAndSignTransaction, buildPayment } from '../transactions/helpers';
 import { StellarErrorCode, StellarKitError } from '../errors/mapper';
 import type { WalletAdapter } from '../wallets/adapters';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const VALID_CONTRACT_ID = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
 const SOURCE_PUBLIC = Keypair.random().publicKey();
 const DEST_PUBLIC = Keypair.random().publicKey();
@@ -105,7 +110,7 @@ describe('observability hooks (StellarKitHooks & createHookRegistry)', () => {
         method: 'get_count',
       }),
     );
-    const endEvent = onSimulationEnd.mock.calls[0][0];
+    const endEvent = getTestItem(onSimulationEnd.mock.calls, 0)[0];
     expect(typeof endEvent.durationMs).toBe('number');
     expect(endEvent.durationMs).toBeGreaterThanOrEqual(0);
   });
@@ -233,5 +238,33 @@ describe('observability hooks (StellarKitHooks & createHookRegistry)', () => {
         error: expect.objectContaining({ code: StellarErrorCode.USER_REJECTED }),
       }),
     );
+  });
+
+  it('handles missing hooks on an empty registry and forwards every lifecycle event', () => {
+    expect(() => invokeHookSafely(undefined, { ok: true })).not.toThrow();
+
+    const empty = createHookRegistry();
+    const sampleError = new StellarKitError(StellarErrorCode.UNKNOWN_ERROR, 'failure');
+    expect(() => {
+      empty.onSimulationStart!({ network: 'testnet', timestamp: 1 });
+      empty.onSimulationEnd!({ network: 'testnet', status: 'success', durationMs: 1 });
+      empty.onTxSubmitted!({ network: 'testnet', hash: 'h', timestamp: 1 });
+      empty.onTxConfirmed!({ network: 'testnet', hash: 'h', durationMs: 1, status: 'SUCCESS' });
+      empty.onError!({ operation: 'op', error: sampleError });
+    }).not.toThrow();
+
+    const onSimulationEnd = vi.fn();
+    const onError = vi.fn();
+    const registry = createHookRegistry({ onSimulationEnd, onError });
+
+    registry.onSimulationEnd!({ network: 'testnet', status: 'restore', durationMs: 12 });
+    expect(onSimulationEnd).toHaveBeenCalledWith({
+      network: 'testnet',
+      status: 'restore',
+      durationMs: 12,
+    });
+
+    registry.onError!({ operation: 'op', error: sampleError });
+    expect(onError).toHaveBeenCalledWith({ operation: 'op', error: sampleError });
   });
 });

@@ -28,7 +28,10 @@ class SeededRng {
   }
 
   pick<T>(items: readonly T[]): T {
-    return items[this.nextInt(0, items.length - 1)];
+    if (items.length === 0) throw new Error('Cannot pick from an empty collection');
+    const index = this.nextInt(0, items.length - 1);
+    if (!(index in items)) throw new Error('Random selection was out of bounds');
+    return items[index] as T;
   }
 
   nextString(maxLen = 32): string {

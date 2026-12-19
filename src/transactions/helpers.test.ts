@@ -13,6 +13,11 @@ import {
 import { StellarErrorCode, StellarKitError } from '../errors';
 import type { WalletAdapter } from '../wallets';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.random().publicKey();
 const destination = Keypair.random().publicKey();
 const issuer = Keypair.random().publicKey();
@@ -33,7 +38,7 @@ describe('Transaction Helpers', () => {
       expect(tx).toBeInstanceOf(Transaction);
       expect(tx.networkPassphrase).toBe(Networks.TESTNET);
       expect(tx.operations).toHaveLength(1);
-      expect(tx.operations[0].type).toBe('payment');
+      expect(getTestItem(tx.operations, 0).type).toBe('payment');
       expect(Buffer.from(tx.memo.value as Uint8Array).toString('utf8')).toBe('invoice-42');
       expect(tx.timeBounds?.maxTime).not.toBe('0');
       expect(DEFAULT_TX_TIMEOUT).toBe(180);
@@ -88,7 +93,7 @@ describe('Transaction Helpers', () => {
       });
 
       expect(tx.operations).toHaveLength(1);
-      expect(tx.operations[0].type).toBe('createAccount');
+      expect(getTestItem(tx.operations, 0).type).toBe('createAccount');
       expect(tx.networkPassphrase).toBe(Networks.TESTNET);
     });
 
@@ -117,7 +122,7 @@ describe('Transaction Helpers', () => {
       });
 
       expect(tx.operations).toHaveLength(1);
-      expect(tx.operations[0].type).toBe('changeTrust');
+      expect(getTestItem(tx.operations, 0).type).toBe('changeTrust');
     });
 
     it('throws StellarKitError for invalid asset issuer', () => {
@@ -191,6 +196,22 @@ describe('Transaction Helpers', () => {
         destAssetIssuer: issuer,
         destAmount: '10',
         path: [eurAsset],
+        network: 'testnet',
+      });
+
+      expect(tx.operations).toHaveLength(1);
+      expect(getTestItem(tx.operations, 0).type).toBe('pathPaymentStrictReceive');
+    });
+
+    it('defaults to an empty path when path is omitted', () => {
+      const tx = buildPathPayment({
+        source,
+        sourceSequence: '99',
+        sendAssetCode: 'XLM',
+        sendMax: '50',
+        destination,
+        destAssetCode: 'XLM',
+        destAmount: '10',
         network: 'testnet',
       });
 

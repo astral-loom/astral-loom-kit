@@ -12,23 +12,23 @@ export interface UseContractEventsOptions {
   /** Stellar network to poll for contract events. */
   network: NetworkName;
   /** Optional contract IDs to filter events by. Ignored when `filters` is provided. */
-  contractIds?: string[];
+  contractIds?: string[] | undefined;
   /** Optional raw Soroban RPC event filters. */
-  filters?: rpc.Api.EventFilter[];
+  filters?: rpc.Api.EventFilter[] | undefined;
   /** Ledger to start reading from when no `cursor` is supplied. */
-  startLedger?: number;
+  startLedger?: number | undefined;
   /** Optional pagination cursor to resume from. */
-  cursor?: string;
+  cursor?: string | undefined;
   /** Maximum number of events kept in the ring buffer. Defaults to 100. */
   maxEvents?: number;
   /** Maximum number of events requested per poll. */
-  limit?: number;
+  limit?: number | undefined;
   /** Delay between polls in milliseconds. Defaults to 1500ms. */
-  pollIntervalMs?: number;
+  pollIntervalMs?: number | undefined;
   /** Optional custom Soroban RPC URL override. */
-  rpcUrl?: string;
+  rpcUrl?: string | undefined;
   /** Optional pre-configured Soroban RPC server. */
-  server?: rpc.Server;
+  server?: rpc.Server | undefined;
 }
 
 export interface UseContractEventsResult {

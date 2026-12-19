@@ -73,7 +73,12 @@ export class Sep12Client {
       const headers = new Headers({ Authorization: 'Bearer ' + jwt });
       const body = fields ? encode(fields) : undefined;
       if (typeof body === 'string') headers.set('Content-Type', 'application/json');
-      const response = await this.fetchFn(url, { method, headers, body, redirect: 'error' });
+      const response = await this.fetchFn(url, {
+        method,
+        headers,
+        ...(body !== undefined ? { body } : {}),
+        redirect: 'error',
+      });
       if (!response.ok) {
         // Keep sensitive request and response bodies out of errors.
         const message = 'SEP-12 HTTP ' + response.status;

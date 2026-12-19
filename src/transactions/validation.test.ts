@@ -5,6 +5,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  StrKey,
   Transaction,
   TransactionBuilder,
   xdr,
@@ -187,5 +188,51 @@ describe('Pre-submission transaction validation', () => {
       expect(error).toBeInstanceOf(StellarKitError);
       expect((error as StellarKitError).code).toBe(StellarErrorCode.TRANSACTION_MALFORMED);
     }
+  });
+
+  it('extracts footprint from fee-bump envelopes and ignores legacy V0 envelopes', () => {
+    const feeSource = Keypair.random().publicKey();
+    const feeBump = TransactionBuilder.buildFeeBumpTransaction(
+      feeSource,
+      '200',
+      buildTransaction(),
+      Networks.TESTNET,
+    );
+    const feeBumpResult = validatePreSubmissionTx(feeBump.toXDR());
+    expect(feeBumpResult.valid).toBe(true);
+    expect(feeBumpResult.footprint).toBeNull();
+
+    const sorobanInner = TransactionBuilder.fromXDR(
+      buildSorobanXdr(2, 1),
+      Networks.TESTNET,
+    ) as Transaction;
+    const sorobanFeeBump = TransactionBuilder.buildFeeBumpTransaction(
+      feeSource,
+      '200',
+      sorobanInner,
+      Networks.TESTNET,
+    );
+    expect(validatePreSubmissionTx(sorobanFeeBump.toXDR()).footprint).toEqual({
+      readOnly: 2,
+      readWrite: 1,
+      total: 3,
+    });
+
+    const sourceKey = Keypair.random().publicKey();
+    const v0Tx = new xdr.TransactionV0({
+      sourceAccountEd25519: StrKey.decodeEd25519PublicKey(sourceKey),
+      fee: 100,
+      seqNum: 1n,
+      timeBounds: null,
+      memo: xdr.Memo.memoNone(),
+      operations: [],
+      ext: xdr.TransactionV0Ext.v0(),
+    });
+    const v0Envelope = xdr.TransactionEnvelope.envelopeTypeTxV0(
+      new xdr.TransactionV0Envelope({ tx: v0Tx, signatures: [] }),
+    );
+    const v0Result = validatePreSubmissionTx(v0Envelope.toXDR('base64'));
+    expect(v0Result.valid).toBe(true);
+    expect(v0Result.footprint).toBeNull();
   });
 });

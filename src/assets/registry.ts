@@ -1,14 +1,19 @@
 import { Asset, StrKey } from '@stellar/stellar-sdk';
-import { getNetwork, type NetworkName } from '../network';
+import { getNetwork, type CustomNetworkName } from '../network';
 import { mapStellarError } from '../errors';
+import {
+  DEFAULT_MAX_NESTING_DEPTH,
+  guardJsonNestingDepth,
+  stripUnsafeKeys,
+} from '../security/sanitize';
 
 export interface RegisteredAsset {
   readonly code?: string;
   readonly issuer?: string;
   readonly contractId: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly icon?: string;
+  readonly name?: string | undefined;
+  readonly domain?: string | undefined;
+  readonly icon?: string | undefined;
   readonly decimals: number;
 }
 
@@ -71,7 +76,7 @@ export class AssetRegistry {
   private readonly contracts = new Map<string, RegisteredAsset>();
 
   constructor(
-    network: NetworkName = 'mainnet',
+    network: CustomNetworkName = 'mainnet',
     private readonly ttlMs = 300_000,
   ) {
     this.passphrase = getNetwork(network).networkPassphrase;
@@ -103,7 +108,15 @@ export class AssetRegistry {
         if (cached && cached.expires > Date.now()) return this.replace(cached.list);
         const response = await fetch(url, { redirect: 'error' });
         if (!response.ok) throw new Error('Asset list HTTP ' + response.status);
-        data = await response.json();
+        if (typeof response.text === 'function') {
+          const rawText = await response.text();
+          guardJsonNestingDepth(rawText, DEFAULT_MAX_NESTING_DEPTH);
+          data = stripUnsafeKeys(JSON.parse(rawText), { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
+        } else {
+          data = stripUnsafeKeys(await response.json(), { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
+        }
+      } else {
+        data = stripUnsafeKeys(source, { maxDepth: DEFAULT_MAX_NESTING_DEPTH });
       }
       const entries = Array.isArray(data) ? data : (data as { assets?: unknown })?.assets;
       if (!Array.isArray(entries)) throw new Error('Missing assets array');

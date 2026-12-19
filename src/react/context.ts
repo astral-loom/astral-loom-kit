@@ -1,6 +1,7 @@
 import { createContext, createElement, useContext, type ReactNode } from 'react';
 import type { Transaction } from '@stellar/stellar-sdk';
 import type { NetworkName } from '../network';
+import type { WalletWatcher, WalletWatcherOptions } from '../wallets/watcher';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
 export interface WalletDescriptor {
@@ -24,6 +25,10 @@ export interface WalletManager {
   getActiveWalletId?(): string | null;
   /** Returns the list of available wallet identifiers or descriptors. */
   getAvailableWallets?(): readonly (string | WalletDescriptor)[];
+  /** Optional hook to start watching wallet account/network changes. */
+  startWatcher?(options?: WalletWatcherOptions): WalletWatcher;
+  /** Optional hook to stop any active wallet watcher on disconnect. */
+  stopWatcher?(): void;
 }
 
 export interface StellarContextValue {

@@ -8,11 +8,12 @@ import {
   Memo,
   StrKey,
 } from '@stellar/stellar-sdk';
-import { getNetwork, NetworkName } from '../network';
+import { getNetwork, CustomNetworkName } from '../network';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
-import { xlmToStroops } from '../utils/amounts';
+import { stroopsToXlm, xlmToStroops } from '../utils/amounts';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
+import { assertWalletNetworkMatch } from '../wallets/network-guard';
 
 /** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
 export const DEFAULT_TX_TIMEOUT = 180;
@@ -47,11 +48,11 @@ function applyTimeoutAndMemo(
 }
 
 export interface TransactionPreconditionsInput {
-  ledgerBounds?: { minLedger: number; maxLedger: number };
-  minAccountSequence?: string;
-  minAccountSequenceAge?: number | bigint;
-  minAccountSequenceLedgerGap?: number;
-  extraSigners?: string[];
+  ledgerBounds?: { minLedger: number; maxLedger: number } | undefined;
+  minAccountSequence?: string | undefined;
+  minAccountSequenceAge?: number | bigint | undefined;
+  minAccountSequenceLedgerGap?: number | undefined;
+  extraSigners?: string[] | undefined;
 }
 
 /** Apply CAP-21 constraints while preserving the existing 180-second timeout default. */
@@ -124,14 +125,14 @@ export function applyPreconditions(
 export interface CommonTxParams {
   source: string;
   sourceSequence: string;
-  network: NetworkName;
+  network: CustomNetworkName;
   fee?: string;
   /** Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout. */
   timeout?: number;
   /** Optional Stellar transaction memo. */
   memo?: Memo;
   /** Optional CAP-21 transaction preconditions. */
-  preconditions?: TransactionPreconditionsInput;
+  preconditions?: TransactionPreconditionsInput | undefined;
 }
 
 export interface BuildPaymentParams extends CommonTxParams {
@@ -211,7 +212,7 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
 export interface BuildTrustlineParams extends CommonTxParams {
   assetCode: string;
   assetIssuer: string;
-  limit?: string;
+  limit?: string | undefined;
 }
 
 export function buildTrustline(params: BuildTrustlineParams): Transaction {
@@ -229,7 +230,7 @@ export function buildTrustline(params: BuildTrustlineParams): Transaction {
     }).addOperation(
       Operation.changeTrust({
         asset,
-        limit,
+        ...(limit !== undefined ? { limit } : {}),
       }),
     );
 
@@ -422,15 +423,121 @@ export function buildPathPayment(params: BuildPathPaymentParams): Transaction {
   }
 }
 
+export interface BuildPathPaymentStrictSendParams extends CommonTxParams {
+  sendAssetCode: string;
+  sendAssetIssuer?: string;
+  sendAmount: string;
+  destination: string;
+  destAssetCode: string;
+  destAssetIssuer?: string;
+  destMin: string;
+  path?: Asset[];
+}
+
+/**
+ * Builds a path payment transaction that sends an exact source amount and
+ * requires at least `destMin` of the destination asset.
+ */
+export function buildPathPaymentStrictSend(params: BuildPathPaymentStrictSendParams): Transaction {
+  try {
+    const {
+      source,
+      sourceSequence,
+      sendAssetCode,
+      sendAssetIssuer,
+      sendAmount,
+      destination,
+      destAssetCode,
+      destAssetIssuer,
+      destMin,
+      path,
+      network,
+      fee,
+      timeout,
+      memo,
+    } = params;
+
+    if (xlmToStroops(sendAmount) <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'sendAmount must be positive.');
+    }
+    if (xlmToStroops(destMin) <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'destMin must be positive.');
+    }
+
+    const networkConfig = getNetwork(network);
+    const sendAsset = resolveAsset(sendAssetCode, sendAssetIssuer);
+    const destAsset = resolveAsset(destAssetCode, destAssetIssuer);
+    const account = new Account(source, sourceSequence);
+
+    const builder = new TransactionBuilder(account, {
+      fee: fee || BASE_FEE,
+      networkPassphrase: networkConfig.networkPassphrase,
+    }).addOperation(
+      Operation.pathPaymentStrictSend({
+        sendAsset,
+        sendAmount,
+        destination,
+        destAsset,
+        destMin,
+        path: path || [],
+      }),
+    );
+
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+/**
+ * Calculates a BigInt-exact slippage boundary for a quoted 7-decimal amount.
+ * `min` floors the result; `max` rounds up.
+ */
+export function calculateSlippageBound(
+  quotedAmount: string,
+  slippageBps: number,
+  mode: 'min' | 'max',
+): string {
+  try {
+    if (mode !== 'min' && mode !== 'max') {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'mode must be "min" or "max".');
+    }
+    if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10000) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'slippageBps must be an integer from 0 to 10000.',
+      );
+    }
+    const quotedStroops = xlmToStroops(quotedAmount);
+    if (quotedStroops <= 0n) {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'quotedAmount must be positive.');
+    }
+    const denominator = 10000n;
+    const bps = BigInt(slippageBps);
+    const numerator = quotedStroops * (mode === 'min' ? denominator - bps : denominator + bps);
+    const bound =
+      mode === 'min' ? numerator / denominator : (numerator + denominator - 1n) / denominator;
+    return stroopsToXlm(bound);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
 export interface BuildAndSignTransactionParams {
   /** Builder callback returning an unsigned Stellar Transaction. */
   build: () => Transaction | Promise<Transaction>;
   /** Wallet adapter used to sign the built transaction. */
   adapter: WalletAdapter;
   /** Target Stellar network for signing. */
-  network: NetworkName;
+  network: CustomNetworkName;
   /** Optional observability lifecycle hooks. */
   hooks?: StellarKitHooks;
+  /**
+   * Ask the wallet which network it is on before anything is built or signed, and refuse with
+   * `NETWORK_MISMATCH` when it differs from `network`. An adapter that cannot report its network
+   * is not refused. Defaults to `false`.
+   */
+  strictNetworkCheck?: boolean;
 }
 
 export interface BuildAndSignResult {
@@ -451,6 +558,9 @@ export async function buildAndSignTransaction(
     const { build, adapter, network } = params;
     // Validate network upfront before invoking builder or wallet prompt
     getNetwork(network);
+    if (params.strictNetworkCheck) {
+      await assertWalletNetworkMatch(adapter, network);
+    }
     const transaction = await build();
     const signedXdr = await adapter.signTransaction(transaction, network);
     return { transaction, signedXdr };

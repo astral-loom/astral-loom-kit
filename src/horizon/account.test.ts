@@ -3,6 +3,11 @@ import { Keypair, type Horizon } from '@stellar/stellar-sdk';
 import { fetchAccountSummary } from './account';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const publicKey = Keypair.random().publicKey();
 const record = () => ({
   sequence: '9007199254740993',
@@ -40,7 +45,7 @@ describe('fetchAccountSummary', () => {
   });
   it('clamps liability-constrained accounts at zero and accepts a custom base reserve', async () => {
     const input = record();
-    input.balances[0].balance = '1';
+    getTestItem(input.balances, 0).balance = '1';
     const result = await fetchAccountSummary({
       publicKey,
       network: 'testnet',
@@ -53,7 +58,7 @@ describe('fetchAccountSummary', () => {
   it('handles high subentry counts and balances beyond safe-number precision', async () => {
     const input = record();
     input.subentry_count = 100000;
-    input.balances[0].balance = '900719925.4740993';
+    getTestItem(input.balances, 0).balance = '900719925.4740993';
     const result = await fetchAccountSummary({
       publicKey,
       network: 'testnet',
@@ -111,7 +116,7 @@ describe('fetchAccountSummary', () => {
       { subentry_count: -1 },
       { num_sponsored: 100 },
       { balances: [] },
-      { balances: [record().balances[0], record().balances[0]] },
+      { balances: [getTestItem(record().balances, 0), getTestItem(record().balances, 0)] },
       { sequence: 'bad' },
       { balances: [{ asset_type: 'native', balance: '-1' }] },
     ])

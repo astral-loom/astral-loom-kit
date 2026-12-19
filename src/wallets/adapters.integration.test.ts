@@ -13,10 +13,16 @@ import type { WalletAdapter } from './adapters';
 import type { NetworkName } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const freighter = vi.hoisted(() => ({
   isConnected: vi.fn(),
   requestAccess: vi.fn(),
   getAddress: vi.fn(),
+  getNetwork: vi.fn(),
   signTransaction: vi.fn(),
 }));
 
@@ -96,6 +102,37 @@ describe('FreighterAdapter (integration)', () => {
         'Freighter is not installed or not available.',
       );
     });
+
+    it('maps string errors and missing error messages from the extension', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.requestAccess.mockResolvedValueOnce({
+        address: '',
+        error: 'User denied access',
+      });
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+        message: 'User denied access',
+      });
+
+      freighter.requestAccess.mockResolvedValueOnce({
+        address: '',
+        error: { code: -1 },
+      });
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.UNKNOWN_ERROR,
+        message: 'Freighter wallet request failed.',
+      });
+    });
+
+    it('rejects with a clear error when the extension returns no address', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.requestAccess.mockResolvedValue({ address: '' });
+
+      await expect(adapter.connect()).rejects.toMatchObject({
+        code: StellarErrorCode.UNKNOWN_ERROR,
+        message: 'Freighter did not return a public key.',
+      });
+    });
   });
 
   describe('signTransaction()', () => {
@@ -120,7 +157,9 @@ describe('FreighterAdapter (integration)', () => {
 
       const signed = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
       expect(signed.signatures).toHaveLength(1);
-      expect(walletSigner.verify(signed.hash(), signed.signatures[0].signature)).toBe(true);
+      expect(walletSigner.verify(signed.hash(), getTestItem(signed.signatures, 0).signature)).toBe(
+        true,
+      );
     });
 
     it.each([
@@ -151,6 +190,19 @@ describe('FreighterAdapter (integration)', () => {
       await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
         code: StellarErrorCode.USER_REJECTED,
         message: 'User declined to sign the transaction',
+      });
+    });
+
+    it('maps string errors returned while signing', async () => {
+      freighter.signTransaction.mockResolvedValue({
+        signedTxXdr: '',
+        error: 'User denied signing',
+      });
+      const tx = buildTransaction(Networks.TESTNET);
+
+      await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+        message: 'User denied signing',
       });
     });
 
@@ -211,6 +263,31 @@ describe('FreighterAdapter (integration)', () => {
     });
   });
 
+  describe('network state', () => {
+    it('getNetwork() returns the passphrase or network name reported by the extension', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        network: 'TESTNET',
+        networkPassphrase: Networks.TESTNET,
+      });
+      await expect(adapter.getNetwork?.()).resolves.toBe(Networks.TESTNET);
+
+      freighter.getNetwork.mockResolvedValue({ network: 'FUTURENET' });
+      await expect(adapter.getNetwork?.()).resolves.toBe('FUTURENET');
+
+      freighter.getNetwork.mockResolvedValue({});
+      await expect(adapter.getNetwork?.()).resolves.toBeNull();
+    });
+
+    it('getNetwork() maps extension errors to StellarKitError', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        error: { code: -4, message: 'User denied network access' },
+      });
+      await expect(adapter.getNetwork?.()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+      });
+    });
+  });
+
   describe('connection state', () => {
     it('getPublicKey() returns the address when connected and null when empty or locked', async () => {
       const address = Keypair.random().publicKey();
@@ -221,7 +298,17 @@ describe('FreighterAdapter (integration)', () => {
       freighter.getAddress.mockResolvedValue({ address: '' });
       await expect(adapter.getPublicKey()).resolves.toBeNull();
 
+      freighter.getAddress.mockResolvedValue({ address: '', error: 'Locked' });
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
+
       freighter.isConnected.mockResolvedValue({ isConnected: false });
+      await expect(adapter.getPublicKey()).resolves.toBeNull();
+    });
+
+    it('getPublicKey() returns null when the extension call throws', async () => {
+      freighter.isConnected.mockResolvedValue({ isConnected: true });
+      freighter.getAddress.mockRejectedValue(new Error('Extension disconnected'));
+
       await expect(adapter.getPublicKey()).resolves.toBeNull();
     });
 

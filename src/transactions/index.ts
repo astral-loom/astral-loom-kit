@@ -1,5 +1,7 @@
 export * from './helpers';
 export * from './validation';
+export * from './fee-advisor';
+export * from './channel-pool';
 export * from './memo';
 export * from './pipeline';
 export * from './timebounds';
@@ -11,3 +13,4 @@ export * from './account-ops';
 export * from './claimable';
 export * from './dex';
 export * from './inspect';
+export * from './fee-bump';

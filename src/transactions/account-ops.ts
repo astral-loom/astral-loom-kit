@@ -117,7 +117,8 @@ function validateSigner(signer: SetOptionsSigner): SetOptionsSigner {
   const present = keys.filter((key) => signer[key] !== undefined);
   if (present.length !== 1) invalid('signer must set exactly one signer key type.');
   const key = present[0];
-  const raw = signer[key] as string;
+  if (key === undefined) invalid('signer must set exactly one signer key type.');
+  const raw = signer[key];
   if (typeof raw !== 'string') invalid(`signer.${key} must be a string.`);
   if (key === 'ed25519PublicKey' && !StrKey.isValidEd25519PublicKey(raw))
     invalid('signer.ed25519PublicKey must be a valid G... key.');
