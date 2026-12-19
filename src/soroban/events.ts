@@ -71,11 +71,14 @@ export function decodeContractEvent(event: rpc.Api.EventResponse): DecodedContra
       transactionIndex: event.transactionIndex,
       operationIndex: event.operationIndex,
       txHash: event.txHash,
-      contractId: event.contractId
-        ? typeof event.contractId === 'string'
-          ? event.contractId
-          : event.contractId.contractId()
-        : undefined,
+      ...(event.contractId
+        ? {
+            contractId:
+              typeof event.contractId === 'string'
+                ? event.contractId
+                : event.contractId.contractId(),
+          }
+        : {}),
       topic: (event.topic ?? []).map((entry) => scValToNative(entry)),
       value: scValToNative(event.value),
       raw: event,
