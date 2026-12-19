@@ -103,8 +103,8 @@ describe('diffSimulationFootprint', () => {
     const diff = diffSimulationFootprint(simulation);
 
     expect(diff.readOnlyKeys.map((key) => key.type)).toEqual(['account', 'contractCode']);
-    expect(diff.readOnlyKeys[0].accountId).toBe(accountKeypair.publicKey());
-    expect(diff.readOnlyKeys[1].hash).toBe(CODE_HASH_HEX);
+    expect(diff.readOnlyKeys[0]!.accountId).toBe(accountKeypair.publicKey());
+    expect(diff.readOnlyKeys[1]!.hash).toBe(CODE_HASH_HEX);
 
     expect(diff.readWriteKeys.map((key) => key.type)).toEqual([
       'persistent',
@@ -113,21 +113,21 @@ describe('diffSimulationFootprint', () => {
       'trustline',
     ]);
 
-    const persistent = diff.readWriteKeys[0];
+    const persistent = diff.readWriteKeys[0]!;
     expect(persistent.contractId).toBe(CONTRACT_ADDRESS);
     expect(persistent.key).toBe('counter');
     expect(persistent.durability).toBe('persistent');
 
-    const temporary = diff.readWriteKeys[1];
+    const temporary = diff.readWriteKeys[1]!;
     expect(temporary.contractId).toBe(CONTRACT_ADDRESS);
     expect(temporary.key).toBe('temp');
     expect(temporary.durability).toBe('temporary');
 
-    const instance = diff.readWriteKeys[2];
+    const instance = diff.readWriteKeys[2]!;
     expect(instance.contractId).toBe(CONTRACT_ADDRESS);
     expect(instance.key).toBeUndefined();
 
-    const trustline = diff.readWriteKeys[3];
+    const trustline = diff.readWriteKeys[3]!;
     expect(trustline.accountId).toBe(accountKeypair.publicKey());
     expect(trustline.asset).toBe(`USDC:${issuerAsset.issuer}`);
 
@@ -157,8 +157,8 @@ describe('diffSimulationFootprint', () => {
     const builder = new SorobanDataBuilder(transactionData);
 
     const diff = diffSimulationFootprint({ transactionData: builder });
-    expect(diff.readOnlyKeys[0].type).toBe('account');
-    expect(diff.readWriteKeys[0].type).toBe('persistent');
+    expect(diff.readOnlyKeys[0]!.type).toBe('account');
+    expect(diff.readWriteKeys[0]!.type).toBe('persistent');
   });
 
   it('decodes state changes using scValToJs', () => {
@@ -191,7 +191,7 @@ describe('diffSimulationFootprint', () => {
       before: null,
       after: 42,
     });
-    expect(diff.created[0].key).toMatchObject({
+    expect(diff.created[0]!.key).toMatchObject({
       type: 'persistent',
       contractId: CONTRACT_ADDRESS,
       key: 'counter',
@@ -229,9 +229,9 @@ describe('diffSimulationFootprint', () => {
       stateChanges: [{ type: 1, key: keyXdr, before: beforeXdr, after: afterXdr }],
     });
 
-    expect(diff.updated[0].key).toMatchObject({ type: 'persistent', key: 'counter' });
-    expect(diff.updated[0].before).toBe(1);
-    expect(diff.updated[0].after).toBe(2);
+    expect(diff.updated[0]!.key).toMatchObject({ type: 'persistent', key: 'counter' });
+    expect(diff.updated[0]!.before).toBe(1);
+    expect(diff.updated[0]!.after).toBe(2);
   });
 
   it('handles read-only simulations with zero writes cleanly', () => {

@@ -36,8 +36,8 @@ describe('SEP-0005 HD key derivation', () => {
 
     for (let index = 0; index < expected.length; index += 1) {
       const keypair = await deriveStellarKeypairFromSeed(seed, index);
-      expect(keypair.publicKey()).toBe(expected[index].publicKey);
-      expect(keypair.secret()).toBe(expected[index].secret);
+      expect(keypair.publicKey()).toBe(expected[index]!.publicKey);
+      expect(keypair.secret()).toBe(expected[index]!.secret);
     }
   });
 
