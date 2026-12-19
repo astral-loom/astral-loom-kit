@@ -70,7 +70,7 @@ describe('stellar.toml discovery', () => {
     expect(toml.DIRECT_PAYMENT_SERVER).toBe('https://anchor.example/sep31');
     expect(fetchMock).toHaveBeenCalledWith(
       'https://anchor.example/.well-known/stellar.toml',
-      expect.objectContaining({ signal: undefined }),
+      undefined,
     );
 
     await expect(
