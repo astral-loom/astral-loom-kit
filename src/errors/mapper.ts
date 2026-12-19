@@ -56,12 +56,31 @@ export interface HorizonResultCodes {
   operations?: string[];
 }
 
+/** Typed details extracted from a SEP anchor HTTP error response. */
+export interface AnchorErrorMetadata {
+  /** Anchor error code such as `transaction_info_needed` or `customer_info_needed`. */
+  code: string;
+  /** Optional SEP-12 customer type, for example for `customer_info_needed`. */
+  type?: string;
+  /** Optional KYC status, for example `pending` or `denied`. */
+  status?: string;
+  /** Missing or required fields returned by the anchor. */
+  fields?: string[] | Record<string, unknown>;
+  /** Optional link with more information for the customer. */
+  moreInfoUrl?: string;
+  /** Optional estimated seconds until a status change. */
+  eta?: number;
+  /** Optional human-readable message from the anchor. */
+  message?: string;
+}
+
 export interface StellarKitErrorMeta {
   isRetryable?: boolean;
   resultCodes?: HorizonResultCodes;
   retryAfterMs?: number;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
+  anchorError?: AnchorErrorMetadata;
 }
 
 export type StellarKitErrorOptions = StellarKitErrorMeta;
@@ -75,6 +94,7 @@ export interface MappedError {
   retryAfterMs?: number;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
+  anchorError?: AnchorErrorMetadata;
 }
 
 export const REDACTED_SECRET_PLACEHOLDER = '[REDACTED_STELLAR_SECRET]';
@@ -327,6 +347,7 @@ export class StellarKitError extends Error implements MappedError {
   public readonly retryAfterMs?: number;
   public readonly suggestedAction: string;
   public readonly sorobanError?: ParsedSorobanError;
+  public readonly anchorError?: AnchorErrorMetadata;
 
   constructor(
     code: StellarErrorCode,
@@ -353,6 +374,9 @@ export class StellarKitError extends Error implements MappedError {
     }
     if (meta?.sorobanError !== undefined) {
       this.sorobanError = meta.sorobanError;
+    }
+    if (meta?.anchorError !== undefined) {
+      this.anchorError = meta.anchorError;
     }
     Object.setPrototypeOf(this, new.target.prototype);
   }

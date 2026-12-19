@@ -4,3 +4,7 @@ export * from './sep7';
 export * from './sep45';
 export * from './sep10';
 export { Sep12Client, type Customer, type CustomerStatus } from './sep12';
+export * from './anchor-http';
+export * from './sep6';
+export * from './sep24';
+export * from './sep31';

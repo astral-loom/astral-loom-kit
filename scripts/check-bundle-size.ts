@@ -15,8 +15,8 @@ export const EXTERNAL_PEER_DEPENDENCIES = [
  * Keep these budgets in sync with CONTRIBUTING.md.
  */
 export const BUNDLE_BUDGETS_KB: Record<string, number> = {
-  'index.mjs': 55,
-  'index.js': 55,
+  'index.mjs': 60,
+  'index.js': 60,
 };
 
 /** Budget applied to built entry points that do not have an explicit entry above. */
