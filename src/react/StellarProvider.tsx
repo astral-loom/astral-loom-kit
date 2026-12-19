@@ -142,8 +142,12 @@ export function StellarProvider({
   const initialNetwork = network ?? defaultNetwork;
   const overridesRef = useRef(networkOverrides);
   overridesRef.current = networkOverrides;
-  const directRef = useRef<DirectNetworkOverrides>({ horizonUrl, rpcUrl, allowHttp });
-  directRef.current = { horizonUrl, rpcUrl, allowHttp };
+  const directRef = useRef<DirectNetworkOverrides>({});
+  const directOverrides: DirectNetworkOverrides = {};
+  if (horizonUrl !== undefined) directOverrides.horizonUrl = horizonUrl;
+  if (rpcUrl !== undefined) directOverrides.rpcUrl = rpcUrl;
+  if (allowHttp !== undefined) directOverrides.allowHttp = allowHttp;
+  directRef.current = directOverrides;
   const onNetworkChangeRef = useRef(onNetworkChange);
   onNetworkChangeRef.current = onNetworkChange;
   const getWalletNetworkRef = useRef(getWalletNetwork);

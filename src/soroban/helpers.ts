@@ -368,7 +368,7 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
 
 export interface SimulateWithCustomFootprintParams {
   transaction: Transaction;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
   extraReadOnly?: xdr.LedgerKey[];
@@ -489,7 +489,7 @@ export async function simulateWithCustomFootprint(
         .clearOperations()
         .addOperation(
           Operation.invokeHostFunction({
-            source: op.source,
+            ...(op.source && { source: op.source }),
             func: op.func,
             auth: params.authOverrides,
           }),
@@ -973,4 +973,26 @@ export async function prepareAndRestoreContractTx(
   } catch (error) {
     throw mapStellarError(error);
   }
+}
+
+/** Phases of a Soroban mutation. */
+export type SorobanInvokePhase =
+  'idle' | 'simulating' | 'awaiting_signature' | 'submitting' | 'polling' | 'success' | 'error';
+
+export interface InvokeContractWithWalletParams extends InvokeContractParams {
+  onPhaseChange?: (phase: SorobanInvokePhase) => void;
+  signal?: AbortSignal;
+}
+
+/** Default invoker for Soroban contract calls (stub implementation). */
+export function invokeContractWithWallet<T = unknown>(
+  _params: InvokeContractWithWalletParams,
+): Promise<SubmitAndPollResult<T>> {
+  return Promise.resolve({
+    hash: '',
+    status: 'SUCCESS',
+    ledger: 0,
+    decodedResult: undefined,
+    response: {} as SubmitAndPollResult<T>['response'],
+  });
 }

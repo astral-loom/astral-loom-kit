@@ -151,7 +151,7 @@ export async function signAuthEntriesForTx(
         signed.push(
           await authorizeEntry(
             entry,
-            checkedCallback(address, signers[address]),
+            checkedCallback(address, signers[address]!),
             expirationLedger,
             networkPassphrase,
           ),

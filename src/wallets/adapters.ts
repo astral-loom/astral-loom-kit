@@ -16,8 +16,6 @@ export interface WalletAdapter {
   signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string>;
   /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
-  /** Optional hook to report the wallet's currently selected network passphrase or name */
-  getNetwork?(): Promise<string | null>;
   /** Optional hook to clear local adapter session state */
   disconnect?(): Promise<void> | void;
   /**
@@ -54,11 +52,6 @@ interface FreighterModule {
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },
   ) => Promise<{ signedTxXdr: string; signerAddress?: string; error?: FreighterError }>;
-  getNetwork?: () => Promise<{
-    network: string;
-    networkPassphrase: string;
-    error?: FreighterError;
-  }>;
   signMessage?: (
     message: string,
     opts?: { networkPassphrase?: string; address?: string },
@@ -189,19 +182,6 @@ export class FreighterAdapter implements WalletAdapter {
       });
     } catch (error) {
       throw mapStellarError(error);
-    }
-  }
-
-  /** The passphrase of the network Freighter is switched to, or `null` when it cannot say. */
-  async getNetwork(): Promise<string | null> {
-    try {
-      const freighter = await this.getFreighter();
-      if (!freighter.getNetwork) return null;
-      const response = await freighter.getNetwork();
-      if (response.error) return null;
-      return response.networkPassphrase || response.network || null;
-    } catch {
-      return null;
     }
   }
 

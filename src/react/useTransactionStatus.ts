@@ -23,8 +23,8 @@ export interface UseTransactionStatusOptions {
 
 export interface UseTransactionStatusResult<T = unknown> {
   status: TransactionTrackingStatus;
-  ledger?: number;
-  result?: T;
+  ledger?: number | undefined;
+  result?: T | undefined;
   error?: StellarKitError | null;
 }
 

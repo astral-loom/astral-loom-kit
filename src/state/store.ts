@@ -274,7 +274,7 @@ export function createStellarStore(initialConfig: StellarStoreConfig = {}): Stel
     const existingIndex = snapshot.transactions.findIndex((tx) => tx.hash === hash);
 
     if (existingIndex >= 0) {
-      const existing = snapshot.transactions[existingIndex];
+      const existing = snapshot.transactions[existingIndex]!;
       const nextStatus = input.status ?? existing.status;
       const nextNetwork = input.network ?? existing.network;
       const nextLedger = input.ledger ?? existing.ledger;

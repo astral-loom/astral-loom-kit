@@ -52,7 +52,9 @@ export function StellarProvider({
   network,
   children,
 }: StellarProviderProps): ReactNode {
-  return createElement(StellarContext.Provider, { value: { walletManager, network } }, children);
+  const value: StellarContextValue = { walletManager: walletManager as WalletManager };
+  if (network !== undefined) value.network = network;
+  return createElement(StellarContext.Provider, { value }, children);
 }
 
 /**

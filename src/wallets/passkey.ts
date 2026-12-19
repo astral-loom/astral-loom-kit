@@ -59,7 +59,7 @@ function readDerLength(bytes: Uint8Array, offset: number): { length: number; nex
   if (offset >= bytes.length) {
     throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated DER signature length.');
   }
-  const first = bytes[offset];
+  const first = bytes[offset]!;
   if ((first & 0x80) === 0) {
     return { length: first, next: offset + 1 };
   }
@@ -69,7 +69,7 @@ function readDerLength(bytes: Uint8Array, offset: number): { length: number; nex
   }
   let length = 0;
   for (let i = 0; i < count; i++) {
-    length = (length << 8) | bytes[offset + 1 + i];
+    length = (length << 8) | bytes[offset + 1 + i]!;
   }
   return { length, next: offset + 1 + count };
 }
@@ -85,7 +85,7 @@ function readDerInteger(bytes: Uint8Array, offset: number): { value: bigint; nex
     throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated DER integer.');
   }
   const intBytes = bytes.subarray(start, end);
-  if ((intBytes[0] & 0x80) !== 0) {
+  if ((intBytes[0]! & 0x80) !== 0) {
     throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'DER integer must be positive.');
   }
   let value = 0n;
@@ -139,7 +139,7 @@ function decodeCborAt(bytes: Uint8Array, offset: number): CborDecoded {
   if (offset >= bytes.length) {
     throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated CBOR payload.');
   }
-  const initial = bytes[offset++];
+  const initial = bytes[offset++]!;
   const major = initial >> 5;
   const additional = initial & 0x1f;
   let value: number;
@@ -149,17 +149,20 @@ function decodeCborAt(bytes: Uint8Array, offset: number): CborDecoded {
   } else if (additional === 24) {
     if (next >= bytes.length)
       throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated CBOR length.');
-    value = bytes[next++];
+    value = bytes[next++]!;
   } else if (additional === 25) {
     if (next + 2 > bytes.length)
       throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated CBOR length.');
-    value = (bytes[next] << 8) | bytes[next + 1];
+    value = (bytes[next]! << 8) | bytes[next + 1]!;
     next += 2;
   } else if (additional === 26) {
     if (next + 4 > bytes.length)
       throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Truncated CBOR length.');
     value =
-      ((bytes[next] << 24) | (bytes[next + 1] << 16) | (bytes[next + 2] << 8) | bytes[next + 3]) >>>
+      ((bytes[next]! << 24) |
+        (bytes[next + 1]! << 16) |
+        (bytes[next + 2]! << 8) |
+        bytes[next + 3]!) >>>
       0;
     next += 4;
   } else {
@@ -263,7 +266,7 @@ export function extractSecp256r1PublicKeyFromAttestation(
   try {
     const bytes = toBytes(attestation);
     let authData: Uint8Array = bytes;
-    if (bytes.length > 0 && (bytes[0] & 0xe0) === 0xa0) {
+    if (bytes.length > 0 && (bytes[0]! & 0xe0) === 0xa0) {
       const decoded = decodeCborAt(bytes, 0);
       if (!(decoded.value instanceof Map)) {
         throw new StellarKitError(
@@ -283,15 +286,15 @@ export function extractSecp256r1PublicKeyFromAttestation(
     if (authData.length < 37 + 16 + 2) {
       throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Authenticator data is too short.');
     }
-    const flags = authData[32];
-    if ((flags & 0x40) === 0) {
+    const flags = authData[32]!;
+    if ((flags! & 0x40) === 0) {
       throw new StellarKitError(
         StellarErrorCode.INVALID_INPUT,
         'Authenticator data does not include attested credential data.',
       );
     }
     let offset = 37 + 16;
-    const credIdLength = (authData[offset] << 8) | authData[offset + 1];
+    const credIdLength = (authData[offset]! << 8) | authData[offset + 1]!;
     offset += 2 + credIdLength;
     return parseCosePublicKey(authData, offset);
   } catch (error) {
@@ -358,7 +361,7 @@ export class PasskeySigner {
   private readonly timeout: number;
 
   constructor(options: PasskeySignerOptions = {}) {
-    this.rpId = options.rpId;
+    if (options.rpId !== undefined) this.rpId = options.rpId;
     this.rpName = options.rpName ?? 'Astral Loom';
     this.timeout = options.timeout ?? 60_000;
   }
