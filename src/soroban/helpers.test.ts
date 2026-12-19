@@ -11,6 +11,12 @@ import {
 } from './helpers';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const validContractId = StrKey.encodeContract(Buffer.alloc(32, 7));
 const validAccount = Keypair.random().publicKey();
 
@@ -72,7 +78,7 @@ describe('Soroban Helpers', () => {
       expect(tx).toBeInstanceOf(Transaction);
       expect(tx.networkPassphrase).toBe(Networks.TESTNET);
       expect(tx.operations).toHaveLength(1);
-      expect(tx.operations[0].type).toBe('invokeHostFunction');
+      expect(getTestItem(tx.operations, 0).type).toBe('invokeHostFunction');
     });
 
     it('throws StellarKitError for invalid contract ID or empty method', () => {
