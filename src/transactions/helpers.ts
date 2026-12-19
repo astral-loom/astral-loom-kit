@@ -8,11 +8,12 @@ import {
   Memo,
   StrKey,
 } from '@stellar/stellar-sdk';
-import { getNetwork, NetworkName } from '../network';
+import { getNetwork, CustomNetworkName } from '../network';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 import { xlmToStroops } from '../utils/amounts';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
+import { assertWalletNetworkMatch } from '../wallets/network-guard';
 
 /** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
 export const DEFAULT_TX_TIMEOUT = 180;
@@ -47,11 +48,11 @@ function applyTimeoutAndMemo(
 }
 
 export interface TransactionPreconditionsInput {
-  ledgerBounds?: { minLedger: number; maxLedger: number };
-  minAccountSequence?: string;
-  minAccountSequenceAge?: number | bigint;
-  minAccountSequenceLedgerGap?: number;
-  extraSigners?: string[];
+  ledgerBounds?: { minLedger: number; maxLedger: number } | undefined;
+  minAccountSequence?: string | undefined;
+  minAccountSequenceAge?: number | bigint | undefined;
+  minAccountSequenceLedgerGap?: number | undefined;
+  extraSigners?: string[] | undefined;
 }
 
 /** Apply CAP-21 constraints while preserving the existing 180-second timeout default. */
@@ -124,14 +125,14 @@ export function applyPreconditions(
 export interface CommonTxParams {
   source: string;
   sourceSequence: string;
-  network: NetworkName;
+  network: CustomNetworkName;
   fee?: string;
   /** Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout. */
   timeout?: number;
   /** Optional Stellar transaction memo. */
   memo?: Memo;
   /** Optional CAP-21 transaction preconditions. */
-  preconditions?: TransactionPreconditionsInput;
+  preconditions?: TransactionPreconditionsInput | undefined;
 }
 
 export interface BuildPaymentParams extends CommonTxParams {
@@ -211,7 +212,7 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
 export interface BuildTrustlineParams extends CommonTxParams {
   assetCode: string;
   assetIssuer: string;
-  limit?: string;
+  limit?: string | undefined;
 }
 
 export function buildTrustline(params: BuildTrustlineParams): Transaction {
@@ -229,7 +230,7 @@ export function buildTrustline(params: BuildTrustlineParams): Transaction {
     }).addOperation(
       Operation.changeTrust({
         asset,
-        limit,
+        ...(limit !== undefined ? { limit } : {}),
       }),
     );
 
@@ -428,9 +429,15 @@ export interface BuildAndSignTransactionParams {
   /** Wallet adapter used to sign the built transaction. */
   adapter: WalletAdapter;
   /** Target Stellar network for signing. */
-  network: NetworkName;
+  network: CustomNetworkName;
   /** Optional observability lifecycle hooks. */
   hooks?: StellarKitHooks;
+  /**
+   * Ask the wallet which network it is on before anything is built or signed, and refuse with
+   * `NETWORK_MISMATCH` when it differs from `network`. An adapter that cannot report its network
+   * is not refused. Defaults to `false`.
+   */
+  strictNetworkCheck?: boolean;
 }
 
 export interface BuildAndSignResult {
@@ -451,6 +458,9 @@ export async function buildAndSignTransaction(
     const { build, adapter, network } = params;
     // Validate network upfront before invoking builder or wallet prompt
     getNetwork(network);
+    if (params.strictNetworkCheck) {
+      await assertWalletNetworkMatch(adapter, network);
+    }
     const transaction = await build();
     const signedXdr = await adapter.signTransaction(transaction, network);
     return { transaction, signedXdr };

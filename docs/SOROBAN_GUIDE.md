@@ -77,6 +77,26 @@ Review resource fees, operations and authorization entries before signing.
 Other authorizers may need separate entry signatures. A polling timeout is
 ambiguous. Look up the transaction hash before retrying.
 
+## Collect signatures from several parties
+
+When a simulation returns auth entries for addresses other than the source
+account, `signAuthEntriesForTx` signs each with its own signer: a `Keypair`, or
+a callback that receives the preimage and returns the signature, as a wallet's
+`signAuthEntry` does. Entries are signed in order. Source-account entries and
+entries that are already signed are left as they are. Every required signer is
+checked first, so a missing one fails with `BAD_AUTH` naming each address. The
+expiration defaults to the simulation's ledger plus 100.
+
+```ts
+import { signAuthEntriesForTx } from 'astral-loom-kit';
+
+const auth = await signAuthEntriesForTx({
+  simulation,
+  signers: { [buyer]: buyerKeypair, [seller]: sellerCallback },
+  network: 'testnet',
+});
+```
+
 ## Restore archived entries
 
 `readContract` and `prepareContractTx` surface `RESTORE_REQUIRED`.

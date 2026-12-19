@@ -1,5 +1,5 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import { NetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 import { WalletAdapter } from './adapters';
 import { SigningGuard, WalletAdapterOptions } from './signing-guard';
@@ -72,7 +72,7 @@ export class XBullAdapter implements WalletAdapter {
     }
   }
 
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
       return await this.signingGuard.run(async () => {

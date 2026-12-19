@@ -2,13 +2,13 @@
   <h1>🧵 Astral Loom Kit</h1>
   <p><strong>Core TypeScript SDK wrapping <code>@stellar/stellar-sdk</code> into ergonomic Stellar &amp; Soroban developer utilities.</strong></p>
 
-  [![npm version](https://img.shields.io/npm/v/astral-loom-kit.svg)](https://www.npmjs.com/package/astral-loom-kit)
-  [![CI](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml)
-  [![CodeQL](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-  [![Telegram](https://img.shields.io/badge/Telegram-Join%20Chat-2CA5E0?logo=telegram&logoColor=white)](https://t.me/+G91vPNmPa-diM2U8)
+[![npm version](https://img.shields.io/npm/v/astral-loom-kit.svg)](https://www.npmjs.com/package/astral-loom-kit)
+[![CI](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml/badge.svg)](https://github.com/astral-loom/astral-loom-kit/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Telegram](https://img.shields.io/badge/Telegram-Join%20Chat-2CA5E0?logo=telegram&logoColor=white)](https://t.me/+G91vPNmPa-diM2U8)
 
-  🌐 Website: https://astral-loom-site.vercel.app
+🌐 Website: https://astral-loom-site.vercel.app
 </div>
 
 ---
@@ -19,7 +19,7 @@
 
 ### 🏗️ Modules
 
-1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`).
+1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`). `WalletConnectAdapter` (mobile wallets) and `KeypairAdapter` (server-side signing) implement the same interface, and `WalletManager` with `WalletSessionStore` handles discovery, switching and auto-reconnect.
 2. **Soroban Smart Contracts (`src/soroban/`):** End-to-end Soroban RPC workflow — typed `jsToScVal` / `scValToJs`, `buildInvokeContractTx`, `simulateContractCall`, `readContract`, `prepareContractTx` (simulate + assemble footprint/fees), and `submitAndPollTx`.
 3. **Transactions (`src/transactions/`):** Safe builders for `buildPayment`, `buildCreateAccount`, `buildTrustline`, `buildBatchPayment`, `buildPathPayment`, and `buildAndSignTransaction` with configurable timeouts (180s default) and memos.
 4. **Networks (`src/network/`):** Presets for `mainnet`, `testnet`, and `futurenet` with custom URL overrides, `switchNetwork` (Horizon), `createSorobanServer` (Soroban RPC), and `fundTestnetAccount` (Friendbot).
@@ -111,13 +111,10 @@ const { signedXdr } = await buildAndSignTransaction({
 
 ### 3. Read, Prepare & Submit Soroban Contract Calls
 
+To share repeated reads, create a `new LoomRequestCache({ maxEntries: 100, ttlMs: 5000 })` and pass the same instance as `cache` to each `readContract` call. After a write, use `cache.invalidate('readContract:testnet:')` to clear that network or `cache.invalidate()` to clear all reads. For Horizon reads, use `cache.getOrLoad(key, load, ttlMs)` with a key that includes the network, endpoint and query. A zero TTL shares only pending requests.
+
 ```typescript
-import {
-  readContract,
-  prepareContractTx,
-  submitAndPollTx,
-  jsToScVal,
-} from 'astral-loom-kit';
+import { readContract, prepareContractTx, submitAndPollTx, jsToScVal } from 'astral-loom-kit';
 
 // 1. Read-only contract call (simulates and decodes ScVal -> JS automatically)
 const balance = await readContract<bigint>({
@@ -171,7 +168,20 @@ try {
 
 ## 💡 Examples
 
-See [`examples/simple-payment/`](examples/simple-payment/) for a runnable script demonstrating network configuration, transaction building, and error mapping.
+All examples are runnable TypeScript projects. Build the local package first with `npm ci && npm run build`, then install dependencies inside the example folder and run `npm start`.
+
+- [`examples/simple-payment/`](examples/simple-payment/): network configuration, transaction building, and error mapping.
+- [`examples/soroban-sac/`](examples/soroban-sac/): read SAC decimals and balance, then prepare an unsigned SAC transfer for wallet signing. Set `STELLAR_SOURCE` (and optionally `STELLAR_DESTINATION`, `ASSET_CODE`, `ASSET_ISSUER`, `TRANSFER_AMOUNT`) before `npm start`.
+- [`examples/multisig-treasury/`](examples/multisig-treasury/): build a 2-of-3 treasury payment, collect signatures, and verify the signing threshold. Runs offline with ephemeral keys via `npm start`.
+- [`examples/error-recovery/`](examples/error-recovery/): map and recover from `RESTORE_REQUIRED`, `BAD_SEQUENCE`, and `INSUFFICIENT_BALANCE` errors. Runs offline via `npm start`.
+
+To type-check an example against the local build:
+
+```bash
+npx tsc --noEmit -p examples/soroban-sac
+npx tsc --noEmit -p examples/multisig-treasury
+npx tsc --noEmit -p examples/error-recovery
+```
 
 ---
 
@@ -193,7 +203,86 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for local setu
 - [Architecture and errors](docs/ARCHITECTURE.md)
 - [Soroban calls and restoration](docs/SOROBAN_GUIDE.md)
 - [Custom wallet adapters](docs/WALLET_ADAPTERS.md)
+- [Security model and pre-mainnet checklist](docs/SECURITY_MODEL.md)
+## Testing utilities
 
+`astral-loom-kit/testing` ships in-memory test doubles for wallet adapters, Soroban RPC, and Horizon. The subpath is built separately from the main entry point so mocks never inflate production bundles.
+
+### MockWalletAdapter
+
+```typescript
+import { MockWalletAdapter } from 'astral-loom-kit/testing';
+import { Keypair } from '@stellar/stellar-sdk';
+
+const wallet = new MockWalletAdapter({ keypair: Keypair.random() });
+wallet.rejectNext('signTransaction', new Error('User rejected the request'));
+
+const publicKey = await wallet.connect();
+
+try {
+  await wallet.signTransaction(transaction, 'testnet');
+} catch (error) {
+  // StellarKitError with code USER_REJECTED
+}
+
+expect(wallet.calls.map((call) => call.method)).toContain('signTransaction');
+```
+
+Configure latency with `latencyMs: 50` or a per-method map, configure rejections in the constructor or with `rejectNext` / `rejectAll`, and inspect calls with `calls`, `getCalls`, `wasCalled`, and `callCount`. Signed envelopes use the provided `keypair`, so signatures verify against its public key.
+
+### MockSorobanServer
+
+```typescript
+import { MockSorobanServer } from 'astral-loom-kit/testing';
+import { jsToScVal, readContract, submitAndPollTx } from 'astral-loom-kit';
+
+const server = new MockSorobanServer({
+  simulation: { status: 'success', retval: jsToScVal(500n, 'i128') },
+  pollResponses: [{ status: 'NOT_FOUND' }, { status: 'SUCCESS', ledger: 1234 }],
+});
+
+const balance = await readContract<bigint>({
+  contractId: 'C...',
+  method: 'balance',
+  network: 'testnet',
+  server,
+});
+
+const receipt = await submitAndPollTx({
+  transaction: signedXdr,
+  network: 'testnet',
+  server,
+  pollIntervalMs: 0,
+});
+```
+
+Simulations support `'success'`, `'restore'`, and `'error'` statuses. Script responses with `simulation`, `queueSimulation`, `setSimulation`, `pollResponses`, `pollStatuses` (for example `['NOT_FOUND', 'SUCCESS']`), or the queue helper methods. The mock extends `rpc.Server`, so it can be passed directly to `readContract`, `prepareContractTx`, and `submitAndPollTx`.
+
+### MockHorizonServer
+
+```typescript
+import { MockHorizonServer } from 'astral-loom-kit/testing';
+
+const horizon = new MockHorizonServer({
+  ledger: 500,
+  accounts: {
+    'G...ACCOUNT': {
+      sequence: '42',
+      balances: [{ balance: '1000.0000000', asset_type: 'native' }],
+    },
+  },
+  feeStats: { last_ledger: '500' },
+  operations: [{ id: 'op-1', type: 'payment', transaction_hash: 'tx-1' }],
+  submitTransaction: { successful: true },
+});
+
+const account = await horizon.loadAccount('G...ACCOUNT');
+const stats = await horizon.feeStats();
+const page = await horizon.operations().forAccount('G...ACCOUNT').call();
+const result = await horizon.submitTransaction(signedTx);
+```
+
+Configure accounts, balances, fee stats, operations, errors, and submit responses (single values, queues, or handlers). Operations support `forAccount`, `forLedger`, `forTransaction`, `includeFailed`, `limit`, `order`, `cursor`, and `call`. Thrown errors remain raw so the code under test can map them through `mapStellarError`.
 ## Transaction composition and preconditions
 
 See the [helper guide](docs/TRANSACTION_BUILDERS.md) for API examples, validation rules and transaction semantics.

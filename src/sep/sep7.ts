@@ -205,7 +205,7 @@ function stripSignatureParam(uri: string): { unsignedUri: string; signature?: st
   }
 
   const unsignedUri = keptParts.length > 0 ? `${base}?${keptParts.join('&')}` : base;
-  return { unsignedUri, signature };
+  return { unsignedUri, ...(signature !== undefined ? { signature } : {}) };
 }
 
 function signSep7UriInternal(unsignedUri: string, signerSecret: string): string {
@@ -340,6 +340,9 @@ export function parseSep7Uri(uri: string): ParsedSep7Uri {
     const msg = getOpt('msg');
     validateMsg(msg);
 
+    const networkPassphrase = getOpt('network_passphrase');
+    const originDomain = getOpt('origin_domain');
+    const signature = getOpt('signature');
     const result: ParsedSep7PayUri = {
       operation: 'pay',
       destination,
@@ -350,11 +353,9 @@ export function parseSep7Uri(uri: string): ParsedSep7Uri {
       ...(memo_type !== undefined ? { memo_type } : {}),
       ...(callback !== undefined ? { callback } : {}),
       ...(msg !== undefined ? { msg } : {}),
-      ...(getOpt('network_passphrase') !== undefined
-        ? { network_passphrase: getOpt('network_passphrase') }
-        : {}),
-      ...(getOpt('origin_domain') !== undefined ? { origin_domain: getOpt('origin_domain') } : {}),
-      ...(getOpt('signature') !== undefined ? { signature: getOpt('signature') } : {}),
+      ...(networkPassphrase !== undefined ? { network_passphrase: networkPassphrase } : {}),
+      ...(originDomain !== undefined ? { origin_domain: originDomain } : {}),
+      ...(signature !== undefined ? { signature } : {}),
     };
     return result;
   }
@@ -373,19 +374,22 @@ export function parseSep7Uri(uri: string): ParsedSep7Uri {
     const msg = getOpt('msg');
     validateMsg(msg);
 
+    const replace = getOpt('replace');
+    const chain = getOpt('chain');
+    const networkPassphrase = getOpt('network_passphrase');
+    const originDomain = getOpt('origin_domain');
+    const signature = getOpt('signature');
     const result: ParsedSep7TxUri = {
       operation: 'tx',
       xdr,
-      ...(getOpt('replace') !== undefined ? { replace: getOpt('replace') } : {}),
+      ...(replace !== undefined ? { replace } : {}),
       ...(callback !== undefined ? { callback } : {}),
       ...(pubkey !== undefined ? { pubkey } : {}),
-      ...(getOpt('chain') !== undefined ? { chain: getOpt('chain') } : {}),
+      ...(chain !== undefined ? { chain } : {}),
       ...(msg !== undefined ? { msg } : {}),
-      ...(getOpt('network_passphrase') !== undefined
-        ? { network_passphrase: getOpt('network_passphrase') }
-        : {}),
-      ...(getOpt('origin_domain') !== undefined ? { origin_domain: getOpt('origin_domain') } : {}),
-      ...(getOpt('signature') !== undefined ? { signature: getOpt('signature') } : {}),
+      ...(networkPassphrase !== undefined ? { network_passphrase: networkPassphrase } : {}),
+      ...(originDomain !== undefined ? { origin_domain: originDomain } : {}),
+      ...(signature !== undefined ? { signature } : {}),
     };
     return result;
   }

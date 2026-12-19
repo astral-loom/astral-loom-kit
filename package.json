@@ -17,54 +17,14 @@
         "default": "./dist/index.js"
       }
     },
-    "./network": {
+    "./testing": {
       "import": {
-        "types": "./dist/network/index.d.mts",
-        "default": "./dist/network/index.mjs"
+        "types": "./dist/testing.d.mts",
+        "default": "./dist/testing.mjs"
       },
       "require": {
-        "types": "./dist/network/index.d.ts",
-        "default": "./dist/network/index.js"
-      }
-    },
-    "./errors": {
-      "import": {
-        "types": "./dist/errors/index.d.mts",
-        "default": "./dist/errors/index.mjs"
-      },
-      "require": {
-        "types": "./dist/errors/index.d.ts",
-        "default": "./dist/errors/index.js"
-      }
-    },
-    "./transactions": {
-      "import": {
-        "types": "./dist/transactions/index.d.mts",
-        "default": "./dist/transactions/index.mjs"
-      },
-      "require": {
-        "types": "./dist/transactions/index.d.ts",
-        "default": "./dist/transactions/index.js"
-      }
-    },
-    "./wallets": {
-      "import": {
-        "types": "./dist/wallets/index.d.mts",
-        "default": "./dist/wallets/index.mjs"
-      },
-      "require": {
-        "types": "./dist/wallets/index.d.ts",
-        "default": "./dist/wallets/index.js"
-      }
-    },
-    "./soroban": {
-      "import": {
-        "types": "./dist/soroban/index.d.mts",
-        "default": "./dist/soroban/index.mjs"
-      },
-      "require": {
-        "types": "./dist/soroban/index.d.ts",
-        "default": "./dist/soroban/index.js"
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
       }
     },
     "./react": {
@@ -82,13 +42,16 @@
     "build": "tsup",
     "check:bundle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-bundle-size.ts",
     "typecheck": "tsc --noEmit",
+    "docs:api": "typedoc",
+    "docs:check": "node scripts/check-jsdoc.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "vitest bench --run",
     "lint": "eslint src/",
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
-    "prepublishOnly": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build",
+    "test:types:consumer": "npm run build && tsc --project scripts/consumer-types/tsconfig.json"
   },
   "repository": {
     "type": "git",
@@ -111,9 +74,9 @@
     "node": ">=22.0.0"
   },
   "peerDependencies": {
-    "@stellar/stellar-sdk": ">=17.0.0",
     "@albedo-link/intent": ">=0.13.0",
     "@stellar/freighter-api": ">=6.0.0",
+    "@stellar/stellar-sdk": ">=17.0.0",
     "react": ">=18.0.0"
   },
   "peerDependenciesMeta": {
@@ -136,6 +99,8 @@
     "eslint": "^10.9.1",
     "prettier": "^3.9.10",
     "tsup": "^8.5.1",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^5.0.0",
     "typescript-eslint": "^8.67.0",
     "vitest": "^5.1.2"
