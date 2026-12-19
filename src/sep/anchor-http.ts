@@ -28,7 +28,7 @@ export type AnchorClientInit = string | AnchorClientOptions;
 interface ParsedAnchorClientConfig {
   baseUrl?: string;
   domain?: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: typeof fetch | undefined;
 }
 
 function parseAnchorClientConfig(
@@ -102,10 +102,10 @@ async function discoverAnchorBaseUrl(
  * Resolves an explicit base URL or lazily discovers it from stellar.toml.
  */
 export class AnchorEndpoint {
-  private readonly baseUrl?: string;
-  private readonly domain?: string;
-  private readonly fetchImpl?: typeof fetch;
-  private pending?: Promise<string>;
+  private readonly baseUrl: string | undefined;
+  private readonly domain: string | undefined;
+  private readonly fetchImpl: typeof fetch | undefined;
+  private pending: Promise<string> | undefined;
 
   constructor(
     config: AnchorClientInit,
@@ -373,7 +373,7 @@ export async function anchorRequest<T>(baseUrl: string, options: AnchorRequestOp
     }
     throw new StellarKitError(mapped.code, message, mapped.originalError, {
       isRetryable: mapped.isRetryable,
-      retryAfterMs: mapped.retryAfterMs,
+      ...(mapped.retryAfterMs !== undefined ? { retryAfterMs: mapped.retryAfterMs } : {}),
       suggestedAction: mapped.suggestedAction,
     });
   }
