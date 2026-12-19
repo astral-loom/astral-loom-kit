@@ -20,7 +20,7 @@ function makeEvent(id: string, ledger: number): rpc.Api.EventResponse {
     transactionIndex: 1,
     operationIndex: 0,
     txHash: 'txhash',
-    contractId: contractId as unknown as rpc.Api.EventResponse['contractId'],
+    contractId: contractId as unknown as NonNullable<rpc.Api.EventResponse['contractId']>,
     topic: [xdr.ScVal.scvSymbol('transfer')],
     value: xdr.ScVal.scvU32(ledger),
   };
@@ -65,11 +65,11 @@ describe('ContractEventIndexer', () => {
     const result = await indexer.syncOnce();
 
     expect(batches).toHaveLength(1);
-    expect(batches[0].events.map((event) => event.id)).toEqual(['e1', 'e2']);
-    expect(batches[0].fromLedger).toBe(100);
-    expect(batches[0].toLedger).toBe(101);
-    expect(batches[0].ledger).toBe(101);
-    expect(batches[0].cursor).toBe('c1');
+    expect(batches[0]!.events.map((event) => event.id)).toEqual(['e1', 'e2']);
+    expect(batches[0]!.fromLedger).toBe(100);
+    expect(batches[0]!.toLedger).toBe(101);
+    expect(batches[0]!.ledger).toBe(101);
+    expect(batches[0]!.cursor).toBe('c1');
     expect(saveSpy).toHaveBeenCalledWith({ ledger: 101, cursor: 'c1' });
     expect(result).toMatchObject({
       eventsProcessed: 2,
@@ -183,8 +183,8 @@ describe('ContractEventIndexer', () => {
       latestLedger: 60,
       skippedLedgers: 40,
     });
-    expect(gaps[0].message).toContain('oldestLedger 50');
-    expect(gaps[0].timestamp).toBeGreaterThan(0);
+    expect(gaps[0]!.message).toContain('oldestLedger 50');
+    expect(gaps[0]!.timestamp).toBeGreaterThan(0);
     expect(indexer.lastGap).toBe(gaps[0]);
     expect(result.gapDetected).toBe(true);
     expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ startLedger: 50 }));
@@ -221,8 +221,8 @@ describe('ContractEventIndexer', () => {
     const result = await indexer.syncOnce();
 
     expect(gaps).toHaveLength(1);
-    expect(gaps[0].requestedStartLedger).toBe(10);
-    expect(gaps[0].oldestLedger).toBe(50);
+    expect(gaps[0]!.requestedStartLedger).toBe(10);
+    expect(gaps[0]!.oldestLedger).toBe(50);
     expect(result.gapDetected).toBe(true);
     expect(result.eventsProcessed).toBe(1);
     expect(getEvents).toHaveBeenNthCalledWith(2, expect.objectContaining({ startLedger: 50 }));
@@ -254,10 +254,10 @@ describe('ContractEventIndexer', () => {
 
     expect(gaps).toHaveLength(1);
     expect(gaps[0].requestedStartLedger).toBe(11);
-    expect(gaps[0].skippedLedgers).toBe(39);
+    expect(gaps[0]!.skippedLedgers).toBe(39);
     expect(result.gapDetected).toBe(true);
     expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ startLedger: 50 }));
-    expect(getEvents.mock.calls[0][0]).not.toHaveProperty('cursor');
+    expect(getEvents.mock.calls[0]![0]).not.toHaveProperty('cursor');
   });
 
   it('paginates multiple batches and saves a checkpoint for each successful batch', async () => {
@@ -351,7 +351,7 @@ describe('ContractEventIndexer', () => {
 
     expect(indexer.isRunning).toBe(false);
     expect(errors).toHaveLength(1);
-    expect(errors[0].code).toBe(StellarErrorCode.RPC_ERROR);
+    expect(errors[0]!.code).toBe(StellarErrorCode.RPC_ERROR);
     expect(getEvents.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
