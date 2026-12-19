@@ -267,7 +267,7 @@ export function streamAccountPayments(options: StreamAccountPaymentsOptions): ()
     ...(baseReconnectDelayMs !== undefined ? { baseReconnectDelayMs } : {}),
     ...(maxReconnectDelayMs !== undefined ? { maxReconnectDelayMs } : {}),
     onRecord: onPayment,
-    onError,
+    ...(onError !== undefined ? { onError } : {}),
     getPagingToken: (record) =>
       typeof record.paging_token === 'string' && record.paging_token.length > 0
         ? record.paging_token
@@ -316,7 +316,7 @@ export function streamLedgers(options: StreamLedgersOptions): () => void {
     ...(baseReconnectDelayMs !== undefined ? { baseReconnectDelayMs } : {}),
     ...(maxReconnectDelayMs !== undefined ? { maxReconnectDelayMs } : {}),
     onRecord: (record) => onLedger(normalizeLedgerRecord(record)),
-    onError,
+    ...(onError !== undefined ? { onError } : {}),
     getPagingToken: (record) =>
       typeof record.paging_token === 'string' && record.paging_token.length > 0
         ? record.paging_token
