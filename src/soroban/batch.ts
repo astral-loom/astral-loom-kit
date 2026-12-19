@@ -64,7 +64,10 @@ export async function readContractBatch<T = unknown>(
       }
       const call = calls[index];
       if (!call) {
-        results[index] = { status: 'rejected', error: new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Missing batch read call.') };
+        results[index] = {
+          status: 'rejected',
+          error: new StellarKitError(StellarErrorCode.INVALID_INPUT, 'Missing batch read call.'),
+        };
         continue;
       }
       try {

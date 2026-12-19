@@ -54,10 +54,7 @@ async function expectWalletAdapterConformance(adapter: WalletAdapter): Promise<v
   expect(signed.toXDR()).not.toBe(tx.toXDR());
   expect(signed.signatures).toHaveLength(1);
   expect(
-    Keypair.fromPublicKey(publicKey as string).verify(
-      signed.hash(),
-      getFirstSignature(signed),
-    ),
+    Keypair.fromPublicKey(publicKey as string).verify(signed.hash(), getFirstSignature(signed)),
   ).toBe(true);
 
   if (adapter.disconnect) {
