@@ -224,8 +224,12 @@ describe('buildRevokeSponsorship', () => {
       account: sponsoredAccount,
       asset: new LiquidityPoolId(poolId),
     };
-    expect(getTestItem(operations(buildRevokeSponsorship({ ...common, target })), 0).type).toBe(
-      'revokeTrustlineSponsorship',
+    expect(getTestItem(operations(buildRevokeSponsorship({ ...common, target })), 0).toXdr('hex')).toBe(
+      Operation.revokeTrustlineSponsorship({
+        account: sponsoredAccount,
+        asset: new LiquidityPoolId(poolId),
+        source: sponsor,
+      }).toXdr('hex'),
     );
   });
 
@@ -243,7 +247,7 @@ describe('buildRevokeSponsorship', () => {
         ...common,
         target: { type: 'signer', account: sponsoredAccount, signer },
       });
-      expect(operations(tx)[0].toXdr('hex')).toBe(
+      expect(getTestItem(operations(tx), 0).toXdr('hex')).toBe(
         Operation.revokeSignerSponsorship({
           account: sponsoredAccount,
           signer,
