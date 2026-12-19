@@ -284,7 +284,7 @@ export class ChannelAccountPool {
           throw invalidInput(`Duplicate channel account in pool: ${publicKey}`);
         }
         seen.add(publicKey);
-        entries.push({ publicKey, keypair, leased: false });
+        entries.push({ publicKey, ...(keypair === undefined ? {} : { keypair }), leased: false });
       }
 
       this.channels = entries;
