@@ -310,13 +310,13 @@ export function streamLedgers(options: StreamLedgersOptions): () => void {
   const horizonServer = resolveHorizonServer(network, server);
 
   return createResilientStream<HorizonLedgerRecord>({
-    ...(cursor !== undefined ? { cursor } : {}),
-    ...(signal !== undefined ? { signal } : {}),
-    ...(maxReconnectAttempts !== undefined ? { maxReconnectAttempts } : {}),
-    ...(baseReconnectDelayMs !== undefined ? { baseReconnectDelayMs } : {}),
-    ...(maxReconnectDelayMs !== undefined ? { maxReconnectDelayMs } : {}),
+    cursor,
+    signal,
+    maxReconnectAttempts,
+    baseReconnectDelayMs,
+    maxReconnectDelayMs,
     onRecord: (record) => onLedger(normalizeLedgerRecord(record)),
-    ...(onError !== undefined ? { onError } : {}),
+    onError,
     getPagingToken: (record) =>
       typeof record.paging_token === 'string' && record.paging_token.length > 0
         ? record.paging_token
