@@ -10,15 +10,15 @@ export interface UseSorobanReadOptions {
   /** Contract method name to invoke via read-only simulation. */
   method: string;
   /** Optional `xdr.ScVal` arguments, serialized into a stable base64 XDR dependency key. */
-  args?: xdr.ScVal[];
+  args?: xdr.ScVal[] | undefined;
   /** Target Stellar network (built-in or custom). Defaults to `'testnet'`. */
   network?: CustomNetworkName;
   /** Optional simulation source account public key. */
-  source?: string;
+  source?: string | undefined;
   /** Optional custom Soroban RPC URL override. */
-  rpcUrl?: string;
+  rpcUrl?: string | undefined;
   /** Optional pre-configured Soroban RPC server instance. */
-  server?: rpc.Server;
+  server?: rpc.Server | undefined;
   /** Set `false` to defer reads until wallet/inputs are ready. Defaults to `true`. */
   enabled?: boolean;
   /** Optional polling interval in milliseconds. Disabled when omitted or `<= 0`. */
@@ -106,11 +106,11 @@ export function useSorobanRead<T = unknown>(
       const result = await readerRef.current<T>({
         contractId,
         method,
-        ...(argsRef.current !== undefined ? { args: argsRef.current } : {}),
+        args: argsRef.current,
         network,
-        ...(source !== undefined ? { source } : {}),
-        ...(rpcUrl !== undefined ? { rpcUrl } : {}),
-        ...(serverRef.current !== undefined ? { server: serverRef.current } : {}),
+        source,
+        rpcUrl,
+        server: serverRef.current,
         signal: controller.signal,
       });
 
