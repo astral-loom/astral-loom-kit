@@ -105,10 +105,9 @@ describe('SEP-45', () => {
     ['web_auth_verify', 'anchor.example', true],
   ] as const)('blocks tampered challenges before signing', async (method, domain, bad) => {
     const options = await challenge(method, domain, bad);
-    await expect(authenticateSep45(options)).rejects.toMatchObject({
-      code: StellarErrorCode.BAD_AUTH,
-    });
-    await expect(authenticateSep45(options)).rejects.toBeInstanceOf(StellarKitError);
+    await expect(authenticateSep45(options)).rejects.toSatisfy(
+      (error: unknown) => error instanceof StellarKitError && error.code === StellarErrorCode.BAD_AUTH,
+    );
     expect(options.signAuthEntries).not.toHaveBeenCalled();
     expect(options.fetchFn).toHaveBeenCalledTimes(1);
   });
