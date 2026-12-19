@@ -77,7 +77,7 @@ export interface AnchorErrorMetadata {
 export interface StellarKitErrorMeta {
   isRetryable?: boolean;
   resultCodes?: HorizonResultCodes;
-  retryAfterMs?: number;
+  retryAfterMs?: number | undefined;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
   anchorError?: AnchorErrorMetadata;
@@ -570,7 +570,7 @@ function mapTransportOrRpcError(error: PotentialErrorObject): StellarKitError | 
       StellarErrorCode.RATE_LIMITED,
       'Rate limit exceeded by Stellar endpoint. Please retry later.',
       error,
-      { isRetryable: true, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
+      { isRetryable: true, retryAfterMs },
     );
   }
   if (httpStatus === 504) {
