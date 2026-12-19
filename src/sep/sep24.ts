@@ -179,7 +179,7 @@ function normalizeExpectedOrigin(expectedOrigin: string): string {
  */
 export class Sep24Client {
   private readonly endpoint: AnchorEndpoint;
-  private readonly fetchImpl?: typeof fetch;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(config: AnchorClientInit) {
     this.endpoint = new AnchorEndpoint(
@@ -268,8 +268,8 @@ export class Sep24Client {
     const maxAttempts = options.maxAttempts ?? 30;
     validatePollOptions(pollIntervalMs, maxAttempts);
     const abortCtx = createManagedAbortContext({
-      signal: options.signal,
-      timeoutMs: options.timeoutMs,
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
     let previousStatus: string | undefined;
     try {
