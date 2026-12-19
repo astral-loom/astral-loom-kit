@@ -10,3 +10,6 @@ export * from './keypair';
 export * from './walletconnect';
 export * from './manager';
 export * from './session';
+export * from './network-guard';
+export * from './sep53';
+export * from './multisig';

@@ -99,6 +99,23 @@ export class KeypairAdapter implements WalletAdapter {
     }
   }
 
+  /** The base64 SEP-53 signature of `message`. */
+  async signMessage(message: string, options: { address?: string } = {}): Promise<string> {
+    const keypair = this.#keypair;
+    if (!keypair) throw disconnected();
+    if (options.address && options.address !== keypair.publicKey()) {
+      throw new StellarKitError(
+        StellarErrorCode.BAD_AUTH,
+        `This adapter signs for ${keypair.publicKey()}, not ${options.address}.`,
+      );
+    }
+    try {
+      return Buffer.from(keypair.signMessage(message)).toString('base64');
+    } catch (error) {
+      throw mapStellarError(error);
+    }
+  }
+
   disconnect(): void {
     this.#keypair = null;
   }
