@@ -8,9 +8,9 @@ export interface EndpointHealth {
   totalRequests: number;
   totalFailures: number;
   cooldownUntil: number | null;
-  lastError?: string;
-  lastSuccessAt?: number;
-  lastFailureAt?: number;
+  lastError?: string | undefined;
+  lastSuccessAt?: number | undefined;
+  lastFailureAt?: number | undefined;
 }
 
 export interface FailoverClientOptions<TClient> {
@@ -37,9 +37,9 @@ interface EndpointState<TClient> {
   totalRequests: number;
   totalFailures: number;
   cooldownUntil: number | null;
-  lastError?: string;
-  lastSuccessAt?: number;
-  lastFailureAt?: number;
+  lastError?: string | undefined;
+  lastSuccessAt?: number | undefined;
+  lastFailureAt?: number | undefined;
 }
 
 function validateEndpointUrl(endpoint: string, allowHttp: boolean): void {
@@ -227,9 +227,9 @@ export class FailoverNetworkClient<TClient> {
         totalRequests: state.totalRequests,
         totalFailures: state.totalFailures,
         cooldownUntil: inCooldown ? state.cooldownUntil : null,
-        ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
-        ...(state.lastSuccessAt !== undefined ? { lastSuccessAt: state.lastSuccessAt } : {}),
-        ...(state.lastFailureAt !== undefined ? { lastFailureAt: state.lastFailureAt } : {}),
+        lastError: state.lastError,
+        lastSuccessAt: state.lastSuccessAt,
+        lastFailureAt: state.lastFailureAt,
       };
     });
   }
@@ -243,9 +243,9 @@ export class FailoverNetworkClient<TClient> {
       state.totalRequests = 0;
       state.totalFailures = 0;
       state.cooldownUntil = null;
-      delete state.lastError;
-      delete state.lastSuccessAt;
-      delete state.lastFailureAt;
+      state.lastError = undefined;
+      state.lastSuccessAt = undefined;
+      state.lastFailureAt = undefined;
     }
   }
 
