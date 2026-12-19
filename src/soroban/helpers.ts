@@ -165,8 +165,8 @@ export async function simulateContractCall<T = unknown>(
   params: SimulateContractParams,
 ): Promise<SimulateContractResult<T>> {
   const abortCtx = createManagedAbortContext({
-    ...(params.signal !== undefined ? { signal: params.signal } : {}),
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
   });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
@@ -398,8 +398,8 @@ export async function submitAndPollTx<T = unknown>(
   params: SubmitAndPollParams,
 ): Promise<SubmitAndPollResult<T>> {
   const abortCtx = createManagedAbortContext({
-    ...(params.signal !== undefined ? { signal: params.signal } : {}),
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
   });
   const { hooks } = params;
   const startTime = hooks ? Date.now() : 0;
