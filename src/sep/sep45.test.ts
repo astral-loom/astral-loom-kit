@@ -8,7 +8,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { afterEach, describe, it, vi, expect } from 'vitest';
-import { authenticateSep45, StellarKitError } from '../index';
+import { authenticateSep45, StellarErrorCode, StellarKitError } from '../index';
 
 function getTestItem<T>(items: readonly T[], index: number): T {
   const item = items[index];
@@ -105,6 +105,9 @@ describe('SEP-45', () => {
     ['web_auth_verify', 'anchor.example', true],
   ] as const)('blocks tampered challenges before signing', async (method, domain, bad) => {
     const options = await challenge(method, domain, bad);
+    await expect(authenticateSep45(options)).rejects.toMatchObject({
+      code: StellarErrorCode.BAD_AUTH,
+    });
     await expect(authenticateSep45(options)).rejects.toBeInstanceOf(StellarKitError);
     expect(options.signAuthEntries).not.toHaveBeenCalled();
     expect(options.fetchFn).toHaveBeenCalledTimes(1);
