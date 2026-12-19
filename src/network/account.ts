@@ -76,7 +76,7 @@ export async function fetchAccountBalanceSummary(
     const config = getNetwork(network, horizonUrl ? { url: horizonUrl } : undefined);
     const baseUrl = config.url.replace(/\/+$/, '');
     const response = await fetchFn(`${baseUrl}/accounts/${encodeURIComponent(publicKey)}`, {
-      ...(signal !== undefined ? { signal } : {}),
+      signal: signal ?? null,
     });
 
     if (response.status === 404) {
