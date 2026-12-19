@@ -123,7 +123,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
         const summary = await fetcherRef.current({
           publicKey,
           network,
-          horizonUrl,
+          ...(horizonUrl !== undefined ? { horizonUrl } : {}),
           signal: controller.signal,
         });
 
