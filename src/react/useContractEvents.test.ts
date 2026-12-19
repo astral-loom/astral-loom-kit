@@ -57,8 +57,8 @@ const hookRuntime = vi.hoisted(() => {
         prev?.cleanup?.();
         const cleanup = item.effect();
         effects[item.idx] = {
-          deps: item.deps,
-          cleanup: typeof cleanup === 'function' ? cleanup : undefined,
+          ...(item.deps === undefined ? {} : { deps: item.deps }),
+          ...(typeof cleanup === 'function' ? { cleanup } : {}),
         };
       }
       pending = [];
