@@ -76,11 +76,15 @@
   },
   "peerDependencies": {
     "@albedo-link/intent": ">=0.13.0",
+    "@lobstrco/signer-extension-api": ">=1.0.0",
     "@stellar/freighter-api": ">=6.0.0",
     "@stellar/stellar-sdk": ">=17.0.0"
   },
   "peerDependenciesMeta": {
     "@albedo-link/intent": {
+      "optional": true
+    },
+    "@lobstrco/signer-extension-api": {
       "optional": true
     },
     "@stellar/freighter-api": {

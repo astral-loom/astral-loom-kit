@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   Account,
+  Address,
   Keypair,
   MuxedAccount,
   Networks,
@@ -17,6 +18,7 @@ import {
   scValToJs,
   simulateContractCall,
   submitAndPollTx,
+  buildRestoreFootprintTx,
 } from './helpers';
 import { LoomRequestCache } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
@@ -276,6 +278,71 @@ describe('Soroban Helpers', () => {
       ).rejects.toMatchObject({
         code: StellarErrorCode.RESTORE_REQUIRED,
       });
+    });
+  });
+
+  describe('buildRestoreFootprintTx', () => {
+    const restorePreamble = {
+      minResourceFee: '500',
+      transactionData: new SorobanDataBuilder().setResources(1000, 100, 100).setReadWrite([
+        xdr.LedgerKey.contractData(
+          new xdr.LedgerKeyContractData({
+            contract: new Address(validContractId).toScAddress(),
+            key: xdr.ScVal.scvLedgerKeyContractInstance(),
+            durability: xdr.ContractDataDurability.persistent,
+          }),
+        ),
+      ]),
+    };
+
+    it('builds a valid restoreFootprint transaction with soroban data and min resource fee', () => {
+      const tx = buildRestoreFootprintTx({
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+        restorePreamble,
+      });
+
+      expect(tx.operations).toHaveLength(1);
+      expect(getTestItem(tx.operations, 0).type).toBe('restoreFootprint');
+      expect(tx.fee).toBe('500');
+      expect(tx.toEnvelope()).toBeDefined();
+    });
+
+    it('uses the larger of custom fee and restore minResourceFee and respects timeout', () => {
+      const tx = buildRestoreFootprintTx({
+        source: validAccount,
+        sourceSequence: '10',
+        network: 'testnet',
+        restorePreamble,
+        fee: '1200',
+        timeout: 300,
+      });
+      expect(tx.fee).toBe('1200');
+      expect(tx.timeBounds?.maxTime).toBeDefined();
+    });
+
+    it('throws on invalid network or missing restorePreamble', () => {
+      expect(() =>
+        buildRestoreFootprintTx({
+          source: validAccount,
+          sourceSequence: '10',
+          network: 'badnet' as never,
+          restorePreamble,
+        }),
+      ).toThrow();
+
+      try {
+        buildRestoreFootprintTx({
+          source: validAccount,
+          sourceSequence: '10',
+          network: 'testnet',
+          restorePreamble: undefined as never,
+        });
+      } catch (error) {
+        expect(error).toBeInstanceOf(StellarKitError);
+        expect((error as StellarKitError).code).toBe(StellarErrorCode.INVALID_INPUT);
+      }
     });
   });
 
