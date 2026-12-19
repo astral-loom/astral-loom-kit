@@ -77,7 +77,7 @@ export interface AnchorErrorMetadata {
 export interface StellarKitErrorMeta {
   isRetryable?: boolean;
   resultCodes?: HorizonResultCodes;
-  retryAfterMs?: number;
+  retryAfterMs?: number | undefined;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
   anchorError?: AnchorErrorMetadata;

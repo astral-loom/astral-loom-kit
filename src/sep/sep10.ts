@@ -198,7 +198,11 @@ export async function authenticateSep10(options: Sep10AuthOptions): Promise<Sep1
   let signingKey = options.signingKey;
 
   if (!webAuthEndpoint || !signingKey) {
-    const toml = await fetchStellarToml(domain, { fetchFn, signal, allowHttp });
+    const toml = await fetchStellarToml(domain, {
+      fetchFn,
+      ...(signal !== undefined ? { signal } : {}),
+      allowHttp,
+    });
     webAuthEndpoint = webAuthEndpoint ?? toml.WEB_AUTH_ENDPOINT;
     signingKey = signingKey ?? toml.SIGNING_KEY;
   }
@@ -247,7 +251,10 @@ export async function authenticateSep10(options: Sep10AuthOptions): Promise<Sep1
 
   let challengeResponse: Response;
   try {
-    challengeResponse = await fetchFn(challengeUrl.toString(), { signal });
+    challengeResponse = await fetchFn(
+      challengeUrl.toString(),
+      signal !== undefined ? { signal } : undefined,
+    );
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -332,7 +339,7 @@ export async function authenticateSep10(options: Sep10AuthOptions): Promise<Sep1
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ transaction: signedXdr }),
-      signal,
+      ...(signal !== undefined ? { signal } : {}),
     });
   } catch (error) {
     throw mapStellarError(error);

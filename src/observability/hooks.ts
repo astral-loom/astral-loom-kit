@@ -3,8 +3,8 @@ import type { StellarKitError } from '../errors/mapper';
 
 export interface SimulationStartEvent {
   network: CustomNetworkName;
-  contractId?: string;
-  method?: string;
+  contractId?: string | undefined;
+  method?: string | undefined;
   timestamp: number;
 }
 
@@ -13,8 +13,8 @@ export interface SimulationEndEvent {
   status: 'success' | 'restore' | 'error';
   durationMs: number;
   minResourceFee?: string;
-  contractId?: string;
-  method?: string;
+  contractId?: string | undefined;
+  method?: string | undefined;
   error?: StellarKitError;
 }
 
@@ -37,7 +37,7 @@ export interface ErrorHookEvent {
   operation: string;
   error: StellarKitError;
   durationMs?: number;
-  hash?: string;
+  hash?: string | undefined;
 }
 
 export interface StellarKitHooks {

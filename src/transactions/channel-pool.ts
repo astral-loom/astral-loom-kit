@@ -50,10 +50,10 @@ function normalizeSequence(sequence: bigint | number | string, label = 'sequence
 export class SequenceManager {
   private readonly sequences = new Map<string, bigint>();
   private readonly pendingLoads = new Map<string, Promise<bigint>>();
-  private server?: Horizon.Server;
-  private readonly fetchSequence?: (publicKey: string) => Promise<string> | string;
+  private server: Horizon.Server | undefined;
+  private readonly fetchSequence: ((publicKey: string) => Promise<string> | string) | undefined;
   private readonly network: NetworkName;
-  private readonly horizonUrl?: string;
+  private readonly horizonUrl: string | undefined;
   private readonly allowHttp: boolean;
 
   constructor(options: SequenceManagerOptions = {}) {
@@ -204,7 +204,7 @@ export interface ChannelLease {
   /** Channel account public key. */
   publicKey: string;
   /** Channel Keypair when the pool was configured with full keypairs. */
-  keypair?: Keypair;
+  keypair?: Keypair | undefined;
   /** Reserved sequence number for this lease. */
   sequence: string;
   /** Timestamp (ms) when the lease was acquired. */
@@ -284,7 +284,7 @@ export class ChannelAccountPool {
           throw invalidInput(`Duplicate channel account in pool: ${publicKey}`);
         }
         seen.add(publicKey);
-        entries.push({ publicKey, keypair, leased: false });
+        entries.push({ publicKey, ...(keypair === undefined ? {} : { keypair }), leased: false });
       }
 
       this.channels = entries;
@@ -329,7 +329,7 @@ export class ChannelAccountPool {
         return {
           channelId: entry.publicKey,
           publicKey: entry.publicKey,
-          keypair: entry.keypair,
+          ...(entry.keypair === undefined ? {} : { keypair: entry.keypair }),
           sequence,
           leasedAt: this.now(),
         };

@@ -146,7 +146,7 @@ describe('ChannelAccountPool', () => {
 
   it('increments the sequence on commit and rolls back on failure', async () => {
     const { keypairs, sequenceManager, pool } = makePool(1);
-    const channelId = keypairs[0].publicKey();
+    const channelId = keypairs[0]!.publicKey();
 
     const committedLease = await pool.acquire();
     expect(committedLease.sequence).toBe('10');

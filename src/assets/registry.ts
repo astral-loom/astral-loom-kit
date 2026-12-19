@@ -6,9 +6,9 @@ export interface RegisteredAsset {
   readonly code?: string;
   readonly issuer?: string;
   readonly contractId: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly icon?: string;
+  readonly name?: string | undefined;
+  readonly domain?: string | undefined;
+  readonly icon?: string | undefined;
   readonly decimals: number;
 }
 

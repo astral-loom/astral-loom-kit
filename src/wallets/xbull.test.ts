@@ -12,6 +12,11 @@ import { XBullAdapter, XBullSDK } from './xbull';
 import type { NetworkName } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 function buildTransaction(passphrase: string): Transaction {
   return new TransactionBuilder(new Account(Keypair.random().publicKey(), '10'), {
     fee: '100',
@@ -117,7 +122,7 @@ describe('XBullAdapter', () => {
 
     const parsed = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
     expect(parsed.signatures).toHaveLength(1);
-    expect(signer.verify(parsed.hash(), parsed.signatures[0].signature)).toBe(true);
+    expect(signer.verify(parsed.hash(), getTestItem(parsed.signatures, 0).signature)).toBe(true);
   });
 
   it('rejects signTransaction when xBull is missing or network is unknown', async () => {

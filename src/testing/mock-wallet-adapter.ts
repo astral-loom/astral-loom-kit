@@ -300,6 +300,7 @@ export class MockWalletAdapter implements WalletAdapter {
       return null;
     }
     const rule = this.rejectionRules[index];
+    if (!rule) return null;
     rule.remaining -= 1;
     if (rule.remaining <= 0) {
       this.rejectionRules.splice(index, 1);

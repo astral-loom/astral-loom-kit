@@ -207,7 +207,7 @@ export class FeeAdvisor {
       this.cache = new LoomRequestCache({
         defaultTtlMs: cacheTtlMs,
         maxEntries: 8,
-        now: options.now,
+        ...(options.now === undefined ? {} : { now: options.now }),
       });
       this.server =
         options.server ??

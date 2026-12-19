@@ -100,7 +100,7 @@ describe('MockSorobanServer', () => {
 
       expect(prepared).toBeInstanceOf(Transaction);
       expect(prepared.operations).toHaveLength(1);
-      expect(prepared.operations[0].type).toBe('invokeHostFunction');
+      expect(prepared.operations[0]?.type).toBe('invokeHostFunction');
       const envelope = prepared.toEnvelope() as unknown as {
         v1: {
           tx: {
@@ -275,7 +275,7 @@ describe('MockSorobanServer', () => {
       expect(server.callCount()).toBe(0);
       const fifth = await server.simulateTransaction(tx);
       expect(rpc.Api.isSimulationSuccess(fifth)).toBe(true);
-      expect(server.calls[0].args).toEqual([tx]);
+      expect(server.calls[0]?.args).toEqual([tx]);
     });
   });
 

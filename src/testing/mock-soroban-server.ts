@@ -336,7 +336,7 @@ function transactionHash(tx: Transaction | FeeBumpTransaction, fallback: string)
 export class MockSorobanServer extends rpc.Server {
   private readonly callsList: MockSorobanCall[] = [];
   private readonly initialLatestLedger: number;
-  private readonly fixedHash?: string;
+  private readonly fixedHash: string | undefined;
   private latestLedger: number;
   private defaultSimulation: MockSorobanSimulationInput = { status: 'success' };
   private queuedSimulations: MockSorobanSimulationInput[] = [];
