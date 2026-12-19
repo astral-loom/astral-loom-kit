@@ -660,9 +660,9 @@ export async function prepareExtendFootprintTtlTx(
       transaction: unsignedTx,
       network: params.network,
       server,
-      signal: params.signal,
-      timeoutMs: params.timeoutMs,
-      hooks: params.hooks,
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
     });
 
     if (sim.status === 'restore') {
@@ -800,8 +800,8 @@ export async function prepareAndRestoreContractTx(
         server,
         pollIntervalMs: params.pollIntervalMs ?? 1000,
         maxAttempts: params.maxPollAttempts ?? 30,
-        signal: params.signal,
-        timeoutMs: params.timeoutMs,
+        ...(params.signal !== undefined ? { signal: params.signal } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
       });
 
       let refreshedSequence: string;
