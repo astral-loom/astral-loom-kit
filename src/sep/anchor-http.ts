@@ -304,7 +304,7 @@ export interface AnchorRequestOptions {
   json?: unknown;
   form?: Record<string, string | number | boolean | undefined>;
   jwt?: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: typeof fetch | undefined;
 }
 
 function buildRequestUrl(
