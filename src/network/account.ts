@@ -32,7 +32,7 @@ export interface AccountBalanceSummary {
 export interface FetchAccountBalanceSummaryParams {
   publicKey: string;
   network?: CustomNetworkName;
-  horizonUrl?: string;
+  horizonUrl?: string | undefined;
   signal?: AbortSignal;
   fetchFn?: typeof fetch;
 }
