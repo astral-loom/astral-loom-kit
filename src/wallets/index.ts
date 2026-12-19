@@ -6,3 +6,4 @@ export * from './watcher';
 export * from './network-guard';
 export * from './sep53';
 export * from './keypair';
+export * from './multisig';

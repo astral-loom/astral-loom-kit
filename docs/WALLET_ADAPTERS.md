@@ -84,6 +84,23 @@ import { verifySep53Message } from 'astral-loom-kit';
 const ok = verifySep53Message({ publicKey, message: challenge, signature });
 ```
 
+## Co-sign a transaction
+
+`MultiSigCoordinator` collects signatures for one transaction from several
+parties. Give it the account's signers and threshold, then add envelopes as they
+come back with `addSignedEnvelope(xdr)` or `signWithAdapter(adapter)`. Each
+signature is checked against the exact transaction hash and its signer's key,
+and an envelope with a wrong hash or a forged signature is refused whole. A
+signer counts once, however many times it signs.
+
+```ts
+import { MultiSigCoordinator } from 'astral-loom-kit';
+
+const coordinator = new MultiSigCoordinator({ transaction, network: 'mainnet', signers, requiredThreshold: 3 });
+coordinator.addSignedEnvelope(fromCoSigner);
+if (coordinator.isReady()) submit(coordinator.toEnvelopeXdr());
+```
+
 ## Test the boundary
 
 Inject a provider with a deferred sign promise. Assert that a second prompt
