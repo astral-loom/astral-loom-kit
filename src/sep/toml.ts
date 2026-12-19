@@ -17,7 +17,7 @@ export interface FetchStellarTomlOptions {
   /** Injectable fetch implementation for testing or custom transports. */
   fetchFn?: typeof fetch;
   /** Optional AbortSignal to cancel the network request. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 export interface StellarTomlCurrency {
@@ -620,7 +620,7 @@ export async function fetchStellarToml(
 
   let response: Response;
   try {
-    response = await fetchFn(url, signal !== undefined ? { signal } : undefined);
+    response = await fetchFn(url, { signal: signal ?? null });
   } catch (error) {
     throw mapStellarError(error);
   }
