@@ -106,11 +106,11 @@ export function useSorobanRead<T = unknown>(
       const result = await readerRef.current<T>({
         contractId,
         method,
-        args: argsRef.current,
+        ...(argsRef.current !== undefined ? { args: argsRef.current } : {}),
         network,
-        source,
-        rpcUrl,
-        server: serverRef.current,
+        ...(source !== undefined ? { source } : {}),
+        ...(rpcUrl !== undefined ? { rpcUrl } : {}),
+        ...(serverRef.current !== undefined ? { server: serverRef.current } : {}),
         signal: controller.signal,
       });
 
