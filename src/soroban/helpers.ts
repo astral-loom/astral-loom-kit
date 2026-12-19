@@ -230,8 +230,8 @@ export async function simulateContractCall<T = unknown>(
           network: params.network,
           status: 'error',
           durationMs,
-          contractId: params.contractId,
-          method: params.method,
+          ...(params.contractId !== undefined ? { contractId: params.contractId } : {}),
+          ...(params.method !== undefined ? { method: params.method } : {}),
           error: mapped,
         });
       }
