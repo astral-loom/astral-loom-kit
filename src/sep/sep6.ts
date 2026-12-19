@@ -195,7 +195,7 @@ function validatePollOptions(pollIntervalMs: number, maxAttempts: number): void 
  */
 export class Sep6Client {
   private readonly endpoint: AnchorEndpoint;
-  private readonly fetchImpl?: typeof fetch;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(config: AnchorClientInit) {
     this.endpoint = new AnchorEndpoint(config, ['TRANSFER_SERVER'], 'SEP-6 client');
@@ -415,8 +415,8 @@ export class Sep6Client {
     const maxAttempts = options.maxAttempts ?? 30;
     validatePollOptions(pollIntervalMs, maxAttempts);
     const abortCtx = createManagedAbortContext({
-      signal: options.signal,
-      timeoutMs: options.timeoutMs,
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
     let previousStatus: string | undefined;
     let cachedBaseUrl: string | undefined;
