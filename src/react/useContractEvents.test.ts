@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Contract, nativeToScVal, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const hookRuntime = vi.hoisted(() => {
   let states: unknown[] = [];
   let refs: { current: unknown }[] = [];
@@ -92,7 +98,7 @@ const hookRuntime = vi.hoisted(() => {
       const idx = effectIdx++;
       const prev = effects[idx];
       if (!prev || depsChanged(prev.deps, deps)) {
-        pending.push({ idx, effect, deps });
+        pending.push({ idx, effect, ...(deps === undefined ? {} : { deps }) });
       }
     },
   };
@@ -207,7 +213,7 @@ describe('useContractEvents React hook', () => {
     state = render();
     expect(state.isListening).toBe(true);
     expect(state.events.map((event) => event.id)).toEqual(['ev-1', 'ev-2']);
-    expect(state.events[0].topic).toEqual(['swap']);
+    expect(getTestItem(state.events, 0).topic).toEqual(['swap']);
 
     await vi.advanceTimersByTimeAsync(100);
     state = render();
