@@ -256,19 +256,19 @@ export async function simulateContractCall<T = unknown>(
 export interface ReadContractParams {
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
+  args?: xdr.ScVal[] | undefined;
   network: CustomNetworkName;
-  source?: string;
-  rpcUrl?: string;
-  server?: rpc.Server;
+  source?: string | undefined;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
   /** Optional request cache for deduplicating and caching read-only calls. */
   cache?: LoomRequestCache;
   /** Optional per-call TTL override in milliseconds when `cache` is provided. */
   cacheTtlMs?: number;
   /** Optional AbortSignal to cancel the read-only simulation. */
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  hooks?: StellarKitHooks;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
 }
 
 function deriveReadContractCacheKey(params: ReadContractParams): string {
@@ -285,7 +285,7 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
     const tx = buildInvokeContractTx({
       contractId: params.contractId,
       method: params.method,
-      ...(params.args !== undefined ? { args: params.args } : {}),
+      args: params.args,
       source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
       sourceSequence: '0',
       network: params.network,
@@ -294,11 +294,11 @@ export async function readContract<T = unknown>(params: ReadContractParams): Pro
     const sim = await simulateContractCall<T>({
       transaction: tx,
       network: params.network,
-      ...(params.rpcUrl !== undefined ? { rpcUrl: params.rpcUrl } : {}),
-      ...(params.server !== undefined ? { server: params.server } : {}),
-      ...(params.signal !== undefined ? { signal: params.signal } : {}),
-      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
+      rpcUrl: params.rpcUrl,
+      server: params.server,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+      hooks: params.hooks,
       contractId: params.contractId,
       method: params.method,
     });
