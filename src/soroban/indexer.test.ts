@@ -253,7 +253,7 @@ describe('ContractEventIndexer', () => {
     const result = await indexer.syncOnce();
 
     expect(gaps).toHaveLength(1);
-    expect(gaps[0].requestedStartLedger).toBe(11);
+    expect(gaps[0]!.requestedStartLedger).toBe(11);
     expect(gaps[0]!.skippedLedgers).toBe(39);
     expect(result.gapDetected).toBe(true);
     expect(getEvents).toHaveBeenCalledWith(expect.objectContaining({ startLedger: 50 }));
