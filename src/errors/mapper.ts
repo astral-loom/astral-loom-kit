@@ -197,14 +197,6 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: true,
     suggestedAction: 'Wait for the active signing request to finish, then try again.',
   },
-  [StellarErrorCode.ABORTED]: {
-    isRetryable: false,
-    suggestedAction: 'The operation was cancelled. Retry if this was unexpected.',
-  },
-  [StellarErrorCode.INVALID_INPUT]: {
-    isRetryable: false,
-    suggestedAction: 'Validate the input parameters and try again.',
-  },
   [StellarErrorCode.RATE_LIMITED]: {
     isRetryable: true,
     suggestedAction: 'Rate limit reached. Wait before retrying the request.',
@@ -297,8 +289,11 @@ function extractResultCodes(originalError: unknown): HorizonResultCodes | undefi
   if (!isObject(originalError)) {
     return undefined;
   }
-  if (typeof originalError.getResultCodes === 'function') {
-    try {
+  // Property reads are guarded as a whole: `originalError` can be any thrown
+  // value, including objects with throwing getters or hostile Proxy traps, and
+  // constructing a StellarKitError must never throw.
+  try {
+    if (typeof originalError.getResultCodes === 'function') {
       const codes = originalError.getResultCodes();
       if (codes && (codes.transaction || codes.operations)) {
         return {
@@ -306,19 +301,20 @@ function extractResultCodes(originalError: unknown): HorizonResultCodes | undefi
           ...(codes.operations ? { operations: [...codes.operations] } : {}),
         };
       }
-    } catch {
-      return undefined;
     }
-  }
-  const extrasCodes = originalError.response?.data?.extras?.result_codes;
-  if (extrasCodes && (extrasCodes.transaction || extrasCodes.operations)) {
-    return {
-      ...(extrasCodes.transaction ? { transaction: extrasCodes.transaction } : {}),
-      ...(extrasCodes.operations ? { operations: [...extrasCodes.operations] } : {}),
-    };
+    const extrasCodes = originalError.response?.data?.extras?.result_codes;
+    if (extrasCodes && (extrasCodes.transaction || extrasCodes.operations)) {
+      return {
+        ...(extrasCodes.transaction ? { transaction: extrasCodes.transaction } : {}),
+        ...(extrasCodes.operations ? { operations: [...extrasCodes.operations] } : {}),
+      };
+    }
+  } catch {
+    return undefined;
   }
   return undefined;
 }
+
 /**
  * Typed Error subclass returned and thrown by Astral Loom Kit helpers.
  * Preserves `instanceof Error`, stack traces, and structured Stellar error codes.

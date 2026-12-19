@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Keypair } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
-import { AccountSummary, fetchAccountSummary } from '../network/account';
+import { AccountBalanceSummary, fetchAccountBalanceSummary } from '../network/account';
 
 // Lightweight synchronous React hook harness for testing hooks without installing React/RTL.
 interface HookState {
@@ -112,7 +112,7 @@ function renderHook<T>(fn: () => T): T {
   return result;
 }
 
-function makeSummary(publicKey: string, nativeBalance = '100.0000000'): AccountSummary {
+function makeSummary(publicKey: string, nativeBalance = '100.0000000'): AccountBalanceSummary {
   return {
     publicKey,
     sequence: '12345',
@@ -126,7 +126,7 @@ function makeSummary(publicKey: string, nativeBalance = '100.0000000'): AccountS
   };
 }
 
-describe('fetchAccountSummary', () => {
+describe('fetchAccountBalanceSummary', () => {
   it('fetches account balances and computes minimum XLM reserve', async () => {
     const pk = Keypair.random().publicKey();
     const mockFetch = vi.fn().mockResolvedValueOnce({
@@ -150,7 +150,7 @@ describe('fetchAccountSummary', () => {
       }),
     } as unknown as Response);
 
-    const summary = await fetchAccountSummary({
+    const summary = await fetchAccountBalanceSummary({
       publicKey: pk,
       network: 'testnet',
       fetchFn: mockFetch,
@@ -163,13 +163,15 @@ describe('fetchAccountSummary', () => {
   });
 
   it('maps 404 responses to StellarErrorCode.NO_DESTINATION and rejects invalid keys', async () => {
-    await expect(fetchAccountSummary({ publicKey: 'INVALID' })).rejects.toMatchObject({
+    await expect(fetchAccountBalanceSummary({ publicKey: 'INVALID' })).rejects.toMatchObject({
       code: StellarErrorCode.TRANSACTION_MALFORMED,
     });
 
     const pk = Keypair.random().publicKey();
     const mockFetch = vi.fn().mockResolvedValueOnce({ ok: false, status: 404 } as Response);
-    await expect(fetchAccountSummary({ publicKey: pk, fetchFn: mockFetch })).rejects.toMatchObject({
+    await expect(
+      fetchAccountBalanceSummary({ publicKey: pk, fetchFn: mockFetch }),
+    ).rejects.toMatchObject({
       code: StellarErrorCode.NO_DESTINATION,
     });
   });
@@ -233,8 +235,8 @@ describe('useAccountBalance', () => {
     const pk2 = Keypair.random().publicKey();
     const signals: AbortSignal[] = [];
 
-    let resolveFirst!: (val: AccountSummary) => void;
-    const firstPromise = new Promise<AccountSummary>((resolve) => {
+    let resolveFirst!: (val: AccountBalanceSummary) => void;
+    const firstPromise = new Promise<AccountBalanceSummary>((resolve) => {
       resolveFirst = resolve;
     });
 

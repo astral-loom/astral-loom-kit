@@ -14,7 +14,7 @@ export interface AccountBalance {
   sellingLiabilities?: string;
 }
 
-export interface AccountSummary {
+export interface AccountBalanceSummary {
   publicKey: string;
   sequence: string;
   subentryCount: number;
@@ -29,7 +29,7 @@ export interface AccountSummary {
   balances: AccountBalance[];
 }
 
-export interface FetchAccountSummaryParams {
+export interface FetchAccountBalanceSummaryParams {
   publicKey: string;
   network?: CustomNetworkName;
   horizonUrl?: string;
@@ -60,9 +60,9 @@ interface RawHorizonAccount {
  * Fetches an account's balances and calculates its minimum XLM reserve from Horizon.
  * Supports `AbortSignal` for clean request cancellation.
  */
-export async function fetchAccountSummary(
-  params: FetchAccountSummaryParams,
-): Promise<AccountSummary> {
+export async function fetchAccountBalanceSummary(
+  params: FetchAccountBalanceSummaryParams,
+): Promise<AccountBalanceSummary> {
   const { publicKey, network = 'testnet', horizonUrl, signal, fetchFn = fetch } = params;
 
   if (!publicKey || !StrKey.isValidEd25519PublicKey(publicKey)) {

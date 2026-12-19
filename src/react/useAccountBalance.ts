@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StrKey } from '@stellar/stellar-sdk';
 import { StellarKitError, mapStellarError } from '../errors';
 import {
-  AccountSummary,
+  AccountBalanceSummary,
   CustomNetworkName,
-  FetchAccountSummaryParams,
-  fetchAccountSummary,
+  FetchAccountBalanceSummaryParams,
+  fetchAccountBalanceSummary,
 } from '../network';
 
 export interface UseAccountBalanceOptions {
@@ -21,19 +21,19 @@ export interface UseAccountBalanceOptions {
   enabled?: boolean;
   /** Optional cache TTL in milliseconds for instant hydration across re-mounts. Defaults to `0` (disabled). */
   cacheTtlMs?: number;
-  /** Optional custom fetcher implementation (defaults to `fetchAccountSummary`). */
-  fetcher?: (params: FetchAccountSummaryParams) => Promise<AccountSummary>;
+  /** Optional custom fetcher implementation (defaults to `fetchAccountBalanceSummary`). */
+  fetcher?: (params: FetchAccountBalanceSummaryParams) => Promise<AccountBalanceSummary>;
 }
 
 export interface UseAccountBalanceResult {
-  data: AccountSummary | null;
+  data: AccountBalanceSummary | null;
   loading: boolean;
   error: StellarKitError | null;
   refetch: () => Promise<void>;
 }
 
 interface CacheEntry {
-  data: AccountSummary;
+  data: AccountBalanceSummary;
   timestamp: number;
 }
 
@@ -63,13 +63,13 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
     refreshIntervalMs,
     enabled = true,
     cacheTtlMs = 0,
-    fetcher = fetchAccountSummary,
+    fetcher = fetchAccountBalanceSummary,
   } = options;
 
   const isValidKey = typeof publicKey === 'string' && StrKey.isValidEd25519PublicKey(publicKey);
   const shouldFetch = enabled && isValidKey;
 
-  const [data, setData] = useState<AccountSummary | null>(() => {
+  const [data, setData] = useState<AccountBalanceSummary | null>(() => {
     if (!shouldFetch || cacheTtlMs <= 0 || !publicKey) {
       return null;
     }
