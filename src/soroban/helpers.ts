@@ -386,7 +386,7 @@ export interface SubmitAndPollResult<T = unknown> {
   status: 'SUCCESS';
   ledger: number;
   returnValue?: xdr.ScVal | undefined;
-  decodedResult?: T;
+  decodedResult?: T | undefined;
   response: rpc.Api.GetSuccessfulTransactionResponse;
 }
 
