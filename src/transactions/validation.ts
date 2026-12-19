@@ -1,5 +1,14 @@
-import { Transaction, xdr } from '@stellar/stellar-sdk';
+import {
+  FeeBumpTransaction,
+  Keypair,
+  MuxedAccount,
+  StrKey,
+  Transaction,
+  TransactionBuilder,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
+import { NETWORK_PRESETS, getNetwork, type NetworkName } from '../network';
 
 /** Maximum serialized transaction envelope size allowed by Stellar core (bytes). */
 export const MAX_TX_XDR_BYTES = 65_536;
@@ -149,4 +158,115 @@ export function assertPreSubmissionTxValid(
     throw new StellarKitError(code, result.violations.join(' '), result);
   }
   return result;
+}
+
+function extractBasePublicKey(address: string): string | null {
+  if (StrKey.isValidEd25519PublicKey(address)) {
+    return address;
+  }
+  if (StrKey.isValidMed25519PublicKey(address)) {
+    return MuxedAccount.fromAddress(address, '0').baseAccount().accountId();
+  }
+  return null;
+}
+
+function hasValidSignatureForKey(tx: Transaction | FeeBumpTransaction, keypair: Keypair): boolean {
+  const hash = tx.hash();
+  return tx.signatures.some((decorated) => {
+    try {
+      const sigBytes =
+        decorated.signature instanceof Uint8Array ? decorated.signature : decorated.signature.value;
+      return keypair.verify(hash, Buffer.from(sigBytes));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Verifies that a `Transaction`, `FeeBumpTransaction`, or base64 XDR string
+ * matches the expected Stellar `network` passphrase before signing or submitting.
+ *
+ * - For `Transaction` / `FeeBumpTransaction` instances, compares
+ *   `transaction.networkPassphrase` directly against `getNetwork(network).networkPassphrase`.
+ * - For base64 XDR strings, decodes the envelope and, when signatures are present,
+ *   detects cross-network signatures signed for a different Stellar network.
+ *
+ * Throws `StellarKitError(NETWORK_MISMATCH)` on passphrase divergence and
+ * `StellarKitError(TRANSACTION_MALFORMED)` when the transaction or XDR is invalid.
+ */
+export function verifyTransactionNetwork(
+  transaction: Transaction | FeeBumpTransaction | string,
+  network: NetworkName,
+): Transaction | FeeBumpTransaction {
+  const expectedConfig = getNetwork(network);
+  const expectedPassphrase = expectedConfig.networkPassphrase;
+
+  if (typeof transaction !== 'string') {
+    if (!transaction || typeof transaction !== 'object') {
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        'Expected a valid Stellar Transaction or base64 XDR string.',
+      );
+    }
+    const actualPassphrase = transaction.networkPassphrase;
+    if (typeof actualPassphrase !== 'string' || !actualPassphrase.trim()) {
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        'Transaction is missing a valid networkPassphrase.',
+      );
+    }
+    if (actualPassphrase !== expectedPassphrase) {
+      throw new StellarKitError(
+        StellarErrorCode.NETWORK_MISMATCH,
+        `Transaction network passphrase mismatch: expected "${network}" (${expectedPassphrase}), but received "${actualPassphrase}".`,
+      );
+    }
+    return transaction;
+  }
+
+  const trimmed = transaction.trim();
+  if (!trimmed) {
+    throw new StellarKitError(
+      StellarErrorCode.TRANSACTION_MALFORMED,
+      'Transaction XDR string must be non-empty.',
+    );
+  }
+
+  let decoded: Transaction | FeeBumpTransaction;
+  try {
+    decoded = TransactionBuilder.fromXDR(trimmed, expectedPassphrase);
+  } catch (error) {
+    throw new StellarKitError(
+      StellarErrorCode.TRANSACTION_MALFORMED,
+      'Transaction XDR is malformed and could not be decoded.',
+      error,
+    );
+  }
+
+  if (decoded.signatures.length > 0) {
+    const sourceAddress =
+      decoded instanceof FeeBumpTransaction ? decoded.feeSource : decoded.source;
+    const baseKey = extractBasePublicKey(sourceAddress);
+
+    if (baseKey) {
+      const keypair = Keypair.fromPublicKey(baseKey);
+      if (!hasValidSignatureForKey(decoded, keypair)) {
+        for (const preset of Object.values(NETWORK_PRESETS)) {
+          if (preset.networkPassphrase === expectedPassphrase) {
+            continue;
+          }
+          const candidate = TransactionBuilder.fromXDR(trimmed, preset.networkPassphrase);
+          if (hasValidSignatureForKey(candidate, keypair)) {
+            throw new StellarKitError(
+              StellarErrorCode.NETWORK_MISMATCH,
+              `Transaction XDR network passphrase mismatch: expected "${network}" (${expectedPassphrase}), but signature matches "${preset.name}" (${preset.networkPassphrase}).`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  return decoded;
 }

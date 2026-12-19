@@ -19,6 +19,11 @@ import {
   type RevokeSponsorshipTarget,
 } from './sponsorship';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const sponsor = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(1)).publicKey();
 const sponsoredAccount = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(2)).publicKey();
 const issuer = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(3)).publicKey();
@@ -67,12 +72,12 @@ describe('sponsorship envelopes', () => {
       ...base,
       operations: [Operation.manageData({ name: 'x', value: 'y', source: sponsor })],
     });
-    expect(tx.operations[1].source).toBe(sponsor);
+    expect(getTestItem(tx.operations, 1).source).toBe(sponsor);
   });
 
   it('creates a zero-balance sponsored account with funding sourced from the sponsor', () => {
     const tx = buildSponsoredCreateAccount({ ...base, startingBalance: '0' });
-    expect(tx.operations[1]).toMatchObject({
+    expect(getTestItem(tx.operations, 1)).toMatchObject({
       type: 'createAccount',
       source: sponsor,
       destination: sponsoredAccount,
@@ -82,7 +87,7 @@ describe('sponsorship envelopes', () => {
 
   it('creates the sponsored account trustline with its own operation source', () => {
     const tx = buildSponsoredTrustline({ ...base, asset, limit: '42' });
-    expect(tx.operations[1]).toMatchObject({
+    expect(getTestItem(tx.operations, 1)).toMatchObject({
       type: 'changeTrust',
       source: sponsoredAccount,
       limit: '42.0000000',
@@ -208,7 +213,7 @@ describe('buildRevokeSponsorship', () => {
   ];
   it.each(cases)('matches exact SDK XDR for target %j', (target, expected) => {
     const tx = buildRevokeSponsorship({ ...common, target });
-    expect(operations(tx)[0].toXdr('hex')).toBe(expected.toXdr('hex'));
+    expect(getTestItem(operations(tx), 0).toXdr('hex')).toBe(expected.toXdr('hex'));
     expect(tx.operations).toHaveLength(1);
   });
 
@@ -218,8 +223,14 @@ describe('buildRevokeSponsorship', () => {
       account: sponsoredAccount,
       asset: new LiquidityPoolId(poolId),
     };
-    expect(buildRevokeSponsorship({ ...common, target }).operations[0].type).toBe(
-      'revokeTrustlineSponsorship',
+    expect(
+      getTestItem(operations(buildRevokeSponsorship({ ...common, target })), 0).toXdr('hex'),
+    ).toBe(
+      Operation.revokeTrustlineSponsorship({
+        account: sponsoredAccount,
+        asset: new LiquidityPoolId(poolId),
+        source: sponsor,
+      }).toXdr('hex'),
     );
   });
 
@@ -237,7 +248,7 @@ describe('buildRevokeSponsorship', () => {
         ...common,
         target: { type: 'signer', account: sponsoredAccount, signer },
       });
-      expect(operations(tx)[0].toXdr('hex')).toBe(
+      expect(getTestItem(operations(tx), 0).toXdr('hex')).toBe(
         Operation.revokeSignerSponsorship({
           account: sponsoredAccount,
           signer,

@@ -12,6 +12,11 @@ import {
 } from '../scripts/check-bundle-size';
 import { StellarErrorCode, StellarKitError, mapStellarError } from './errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const tempDirs: string[] = [];
 
 function createDistFixture(files: Record<string, string>): string {
@@ -56,7 +61,9 @@ describe('bundle size check', () => {
     ]);
     expect(BUNDLE_BUDGETS_KB['index.mjs']).toBeGreaterThan(0);
     expect(BUNDLE_BUDGETS_KB['index.js']).toBeGreaterThan(0);
-    expect(DEFAULT_BUNDLE_BUDGET_KB).toBeGreaterThan(BUNDLE_BUDGETS_KB['index.mjs']);
+    const indexBudget = BUNDLE_BUDGETS_KB['index.mjs'];
+    if (indexBudget === undefined) throw new Error('Missing index.mjs bundle budget');
+    expect(DEFAULT_BUNDLE_BUDGET_KB).toBeGreaterThan(indexBudget);
   });
 
   it('measures raw and gzipped bytes and enforces the gzip budget boundary', () => {
@@ -113,10 +120,10 @@ describe('bundle size check', () => {
     const report = checkBundleSize(distDir, { budgets: { 'index.mjs': 0.001 } });
 
     expect(report.passed).toBe(false);
-    expect(report.entries[0].passed).toBe(false);
+    expect(getTestItem(report.entries, 0).passed).toBe(false);
     expect(report.budgetViolations).toHaveLength(1);
-    expect(report.budgetViolations[0]).toContain('index.mjs');
-    expect(report.budgetViolations[0]).toContain('exceeds the 0.001 KB budget');
+    expect(getTestItem(report.budgetViolations, 0)).toContain('index.mjs');
+    expect(getTestItem(report.budgetViolations, 0)).toContain('exceeds the 0.001 KB budget');
     expect(formatBundleReport(report)).toContain('Bundle check failed.');
   });
 
@@ -129,8 +136,8 @@ describe('bundle size check', () => {
     const report = checkBundleSize(distDir, { budgets: {}, defaultBudgetKb: 0.001 });
 
     expect(report.passed).toBe(false);
-    expect(report.entries[0].budgetKb).toBe(0.001);
-    expect(report.budgetViolations[0]).toContain('custom.mjs');
+    expect(getTestItem(report.entries, 0).budgetKb).toBe(0.001);
+    expect(getTestItem(report.budgetViolations, 0)).toContain('custom.mjs');
   });
 
   it('flags peer dependencies bundled inline in emitted code or source maps', () => {
@@ -193,7 +200,7 @@ describe('bundle size check', () => {
 
     expect(report.passed).toBe(false);
     expect(report.entries).toEqual([]);
-    expect(report.budgetViolations[0]).toContain('No bundle entry points');
+    expect(getTestItem(report.budgetViolations, 0)).toContain('No bundle entry points');
   });
 
   it('throws when dist is missing and maps that failure to a StellarKitError', () => {

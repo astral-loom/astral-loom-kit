@@ -18,6 +18,11 @@ import {
 } from './signers';
 import { StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.random().publicKey();
 const tx = () =>
   new TransactionBuilder(new Account(source, '1'), {
@@ -50,7 +55,7 @@ describe('advanced signer helpers', () => {
       xdr.Operation,
     );
     expect(attachPreimageSignature(transaction, preimage)).toBe(transaction);
-    const decorated = transaction.signatures[0].toXdrObject();
+    const decorated = getTestItem(transaction.signatures, 0).toXdrObject();
     expect(decorated.signature).toEqual(preimage);
     expect(decorated.hint).toEqual(hash(preimage).slice(-4));
     expect(transaction.signatures).toHaveLength(1);

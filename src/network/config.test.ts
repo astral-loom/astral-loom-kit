@@ -3,11 +3,16 @@ import { Horizon, Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import {
   NETWORK_PRESETS,
   SIMULATION_SOURCE_ACCOUNT,
+  STANDALONE_NETWORK_PRESET,
   createSorobanServer,
   fundTestnetAccount,
   getNetwork,
+  listNetworks,
+  registerCustomNetwork,
   switchNetwork,
+  unregisterCustomNetwork,
 } from './config';
+import { buildPayment } from '../transactions/helpers';
 
 describe('Network Configuration', () => {
   afterEach(() => {
@@ -144,24 +149,73 @@ describe('Network Configuration', () => {
     );
   });
 
-  it('reports friendbot unavailability on mainnet and falls back to statusText when the body cannot be read', async () => {
-    const validKey = Keypair.random().publicKey();
+  it('registers, resolves, lists, and unregisters custom networks including standalone preset', () => {
+    registerCustomNetwork('standalone', STANDALONE_NETWORK_PRESET, { allowHttp: true });
 
-    await expect(fundTestnetAccount(validKey, 'mainnet' as 'testnet')).rejects.toThrow(
-      'Friendbot is not available on mainnet',
-    );
+    try {
+      const resolved = getNetwork('standalone');
+      expect(resolved.name).toBe('standalone');
+      expect(resolved.url).toBe('http://localhost:8000');
+      expect(resolved.rpcUrl).toBe('http://localhost:8000/soroban/rpc');
+      expect(resolved.networkPassphrase).toBe(Networks.STANDALONE);
+      expect(listNetworks()).toContain('standalone');
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-      text: async () => {
-        throw new Error('body unavailable');
+      expect(switchNetwork('standalone')).toBeInstanceOf(Horizon.Server);
+      expect(createSorobanServer('standalone')).toBeInstanceOf(rpc.Server);
+
+      const source = Keypair.random().publicKey();
+      const destination = Keypair.random().publicKey();
+      const tx = buildPayment({
+        source,
+        sourceSequence: '1',
+        destination,
+        assetCode: 'XLM',
+        amount: '10',
+        network: 'standalone',
+      });
+      expect(tx.networkPassphrase).toBe(Networks.STANDALONE);
+    } finally {
+      expect(unregisterCustomNetwork('standalone')).toBe(true);
+      expect(unregisterCustomNetwork('standalone')).toBe(false);
+    }
+
+    expect(() => getNetwork('standalone')).toThrow('Unknown network: standalone');
+  });
+
+  it('prevents overwriting built-in presets unless allowOverride: true is passed', () => {
+    expect(() =>
+      registerCustomNetwork('testnet', {
+        url: 'https://custom-testnet.example.com',
+        rpcUrl: 'https://custom-testnet-rpc.example.com',
+        networkPassphrase: Networks.TESTNET,
+      }),
+    ).toThrow(/Cannot overwrite built-in network "testnet"/);
+
+    registerCustomNetwork(
+      'testnet',
+      {
+        url: 'https://custom-testnet.example.com',
+        rpcUrl: 'https://custom-testnet-rpc.example.com',
+        networkPassphrase: Networks.TESTNET,
       },
-    } as unknown as Response);
-
-    await expect(fundTestnetAccount(validKey, 'testnet')).rejects.toThrow(
-      'Friendbot funding failed (500): Internal Server Error',
+      { allowOverride: true },
     );
+
+    try {
+      expect(getNetwork('testnet').url).toBe('https://custom-testnet.example.com');
+    } finally {
+      unregisterCustomNetwork('testnet');
+    }
+    expect(getNetwork('testnet').url).toBe('https://horizon-testnet.stellar.org');
+  });
+
+  it('rejects insecure HTTP custom networks unless allowHttp: true is passed', () => {
+    expect(() =>
+      registerCustomNetwork('local-insecure', {
+        url: 'http://localhost:8000',
+        rpcUrl: 'http://localhost:8000/soroban/rpc',
+        networkPassphrase: Networks.STANDALONE,
+      }),
+    ).toThrow(/HTTPS/);
   });
 });

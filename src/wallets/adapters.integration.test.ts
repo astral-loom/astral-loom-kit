@@ -13,10 +13,16 @@ import type { WalletAdapter } from './adapters';
 import type { NetworkName } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const freighter = vi.hoisted(() => ({
   isConnected: vi.fn(),
   requestAccess: vi.fn(),
   getAddress: vi.fn(),
+  getNetwork: vi.fn(),
   signTransaction: vi.fn(),
 }));
 
@@ -151,7 +157,9 @@ describe('FreighterAdapter (integration)', () => {
 
       const signed = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
       expect(signed.signatures).toHaveLength(1);
-      expect(walletSigner.verify(signed.hash(), signed.signatures[0].signature)).toBe(true);
+      expect(walletSigner.verify(signed.hash(), getTestItem(signed.signatures, 0).signature)).toBe(
+        true,
+      );
     });
 
     it.each([
@@ -252,6 +260,31 @@ describe('FreighterAdapter (integration)', () => {
 
       freighter.signTransaction.mockResolvedValueOnce({ signedTxXdr: 'second_signed' });
       await expect(adapter.signTransaction(tx, 'testnet')).resolves.toBe('second_signed');
+    });
+  });
+
+  describe('network state', () => {
+    it('getNetwork() returns the passphrase or network name reported by the extension', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        network: 'TESTNET',
+        networkPassphrase: Networks.TESTNET,
+      });
+      await expect(adapter.getNetwork?.()).resolves.toBe(Networks.TESTNET);
+
+      freighter.getNetwork.mockResolvedValue({ network: 'FUTURENET' });
+      await expect(adapter.getNetwork?.()).resolves.toBe('FUTURENET');
+
+      freighter.getNetwork.mockResolvedValue({});
+      await expect(adapter.getNetwork?.()).resolves.toBeNull();
+    });
+
+    it('getNetwork() maps extension errors to StellarKitError', async () => {
+      freighter.getNetwork.mockResolvedValue({
+        error: { code: -4, message: 'User denied network access' },
+      });
+      await expect(adapter.getNetwork?.()).rejects.toMatchObject({
+        code: StellarErrorCode.USER_REJECTED,
+      });
     });
   });
 

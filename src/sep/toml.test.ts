@@ -67,10 +67,9 @@ describe('SEP-0001 stellar.toml resolver', () => {
     const toml = await fetchStellarToml('anchor.example.com', { fetchFn });
 
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(fetchFn).toHaveBeenCalledWith(
-      'https://anchor.example.com/.well-known/stellar.toml',
-      expect.objectContaining({ signal: undefined }),
-    );
+    expect(fetchFn).toHaveBeenCalledWith('https://anchor.example.com/.well-known/stellar.toml', {
+      signal: null,
+    });
     expect(toml.VERSION).toBe('2.2.0');
     expect(toml.FEDERATION_SERVER).toBe('https://anchor.example.com/federation');
     expect(toml.ACCOUNTS).toEqual([
@@ -123,10 +122,9 @@ describe('SEP-0001 stellar.toml resolver', () => {
       fetchFn,
     });
     expect(result.VERSION).toBe('2.0.0');
-    expect(fetchFn).toHaveBeenCalledWith(
-      'http://localhost:8000/.well-known/stellar.toml',
-      expect.anything(),
-    );
+    expect(fetchFn).toHaveBeenCalledWith('http://localhost:8000/.well-known/stellar.toml', {
+      signal: null,
+    });
   });
 
   it('enforces 100 KB size cap via Content-Length and actual body size', async () => {
