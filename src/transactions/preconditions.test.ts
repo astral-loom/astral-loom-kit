@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   Account,
+  Asset,
   Keypair,
+  Operation,
   Transaction,
   TransactionBuilder,
   StrKey,
@@ -110,7 +112,7 @@ describe('CAP-21 preconditions', () => {
       0,
     )
       .addOperation(
-        getTestItem(buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM' }).operations, 0),
+        Operation.payment({ destination, asset: Asset.native(), amount: '1' }),
       )
       .build();
     expect(tx.timeBounds?.maxTime).toBe('0');
