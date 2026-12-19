@@ -38,11 +38,11 @@ const conditions: TransactionPreconditionsInput = {
 };
 const factories = [
   (preconditions?: TransactionPreconditionsInput) =>
-    buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM', preconditions }),
+    buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM', ...(preconditions === undefined ? {} : { preconditions }) }),
   (preconditions?: TransactionPreconditionsInput) =>
-    buildCreateAccount({ ...common, destination, startingBalance: '2', preconditions }),
+    buildCreateAccount({ ...common, destination, startingBalance: '2', ...(preconditions === undefined ? {} : { preconditions }) }),
   (preconditions?: TransactionPreconditionsInput) =>
-    buildTrustline({ ...common, assetCode: 'USD', assetIssuer: issuer, preconditions }),
+    buildTrustline({ ...common, assetCode: 'USD', assetIssuer: issuer, ...(preconditions === undefined ? {} : { preconditions }) }),
   (preconditions?: TransactionPreconditionsInput) =>
     buildBatchPayment({
       ...common,
@@ -110,7 +110,7 @@ describe('CAP-21 preconditions', () => {
       0,
     )
       .addOperation(
-        buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM' }).getTestItem(tx.operations, 0),
+        getTestItem(buildPayment({ ...common, destination, amount: '1', assetCode: 'XLM' }).operations, 0),
       )
       .build();
     expect(tx.timeBounds?.maxTime).toBe('0');
