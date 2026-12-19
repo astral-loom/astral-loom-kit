@@ -1,5 +1,5 @@
 import { Asset, StrKey } from '@stellar/stellar-sdk';
-import { getNetwork, type NetworkName } from '../network';
+import { getNetwork, type CustomNetworkName } from '../network';
 import { mapStellarError } from '../errors';
 import {
   DEFAULT_MAX_NESTING_DEPTH,
@@ -11,9 +11,9 @@ export interface RegisteredAsset {
   readonly code?: string;
   readonly issuer?: string;
   readonly contractId: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly icon?: string;
+  readonly name?: string | undefined;
+  readonly domain?: string | undefined;
+  readonly icon?: string | undefined;
   readonly decimals: number;
 }
 
@@ -76,7 +76,7 @@ export class AssetRegistry {
   private readonly contracts = new Map<string, RegisteredAsset>();
 
   constructor(
-    network: NetworkName = 'mainnet',
+    network: CustomNetworkName = 'mainnet',
     private readonly ttlMs = 300_000,
   ) {
     this.passphrase = getNetwork(network).networkPassphrase;

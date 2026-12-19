@@ -4,15 +4,16 @@ import {
   Asset,
   Operation,
   Account,
-  MuxedAccount,
-  StrKey,
   BASE_FEE,
   Memo,
+  StrKey,
 } from '@stellar/stellar-sdk';
-import { getNetwork, NetworkName } from '../network';
-import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
+import { getNetwork, CustomNetworkName } from '../network';
+import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
+import { xlmToStroops } from '../utils/amounts';
+import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import type { WalletAdapter } from '../wallets/adapters';
-import { verifyTransactionNetwork } from './validation';
+import { assertWalletNetworkMatch } from '../wallets/network-guard';
 
 /** Default transaction timeout in seconds (3 minutes). Pass `0` explicitly for no expiration. */
 export const DEFAULT_TX_TIMEOUT = 180;
@@ -20,179 +21,17 @@ export const DEFAULT_TX_TIMEOUT = 180;
 /** Maximum number of operations Stellar allows in a single transaction. */
 export const MAX_OPERATIONS_PER_TX = 100;
 
-/** Maximum fractional decimal places supported by Stellar amounts (1 stroop = 10^-7). */
-export const MAX_STELLAR_DECIMALS = 7;
-
-/** Maximum signed 64-bit stroop amount supported by Stellar (`2^63 - 1`). */
-export const MAX_STELLAR_STROOPS = 9_223_372_036_854_775_807n;
-
-const STRICT_STELLAR_AMOUNT_RE = /^\d+(?:\.\d{1,7})?$/;
-
-export interface ValidateStellarAmountOptions {
-  /** Allow exact zero amounts (`'0'`, `'0.0'`, etc.), e.g. for trustline removal. Defaults to `false`. */
-  allowZero?: boolean;
-  /** Parameter name included in validation error messages. Defaults to `'amount'`. */
-  fieldName?: string;
-}
-
-/**
- * Validates a Stellar amount string against strict decimal formatting and stroop
- * bounds. Rejects non-strings, whitespace-padded strings, scientific notation,
- * `NaN`, `Infinity`, negative values, zero (unless `allowZero: true`), and
- * values with more than 7 decimal places.
- */
-export function validateStellarAmount(
-  amount: string,
-  options: ValidateStellarAmountOptions = {},
-): string {
-  const { allowZero = false, fieldName = 'amount' } = options;
-
-  if (typeof amount !== 'string' || amount.length === 0) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName}: expected a non-empty decimal string.`,
-    );
-  }
-
-  if (amount !== amount.trim() || /\s/.test(amount)) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": amount must not contain whitespace.`,
-    );
-  }
-
-  if (/^(?:[+-]?nan|[+-]?infinity)$/i.test(amount)) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": non-finite values are not allowed.`,
-    );
-  }
-
-  if (/[eE]/.test(amount)) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": scientific notation is not allowed.`,
-    );
-  }
-
-  if (amount.startsWith('-')) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": negative amounts are not allowed.`,
-    );
-  }
-
-  if (amount.includes('.')) {
-    const parts = amount.split('.');
-    if (parts.length === 2 && parts[1].length > MAX_STELLAR_DECIMALS) {
-      throw new StellarKitError(
-        StellarErrorCode.TRANSACTION_MALFORMED,
-        `Invalid ${fieldName} "${amount}": Stellar supports at most ${MAX_STELLAR_DECIMALS} decimal places.`,
-      );
-    }
-  }
-
-  if (!STRICT_STELLAR_AMOUNT_RE.test(amount)) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": expected a positive decimal string with up to ${MAX_STELLAR_DECIMALS} decimal places.`,
-    );
-  }
-
-  const [intPart, fracPart = ''] = amount.split('.');
-  const stroops = BigInt(intPart) * 10_000_000n + BigInt(fracPart.padEnd(7, '0'));
-
-  if (stroops === 0n && !allowZero) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": amount must be greater than zero.`,
-    );
-  }
-
-  if (stroops > MAX_STELLAR_STROOPS) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} "${amount}": exceeds the maximum Stellar int64 stroop amount.`,
-    );
-  }
-
-  return amount;
-}
-
-function assertValidSourceAddress(source: string, fieldName = 'source'): void {
-  if (
-    typeof source !== 'string' ||
-    (!StrKey.isValidEd25519PublicKey(source) && !StrKey.isValidMed25519PublicKey(source))
-  ) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} address "${String(source)}": expected a valid Stellar G... or M... StrKey.`,
-    );
-  }
-}
-
-function assertValidDestinationAddress(
-  destination: string,
-  allowMuxed: boolean,
-  fieldName = 'destination',
-): void {
-  const valid =
-    typeof destination === 'string' &&
-    (StrKey.isValidEd25519PublicKey(destination) ||
-      (allowMuxed && StrKey.isValidMed25519PublicKey(destination)));
-
-  if (!valid) {
-    const expected = allowMuxed
-      ? 'a valid Stellar G... or M... StrKey'
-      : 'a valid Stellar G... Ed25519 public key';
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} address "${String(destination)}": expected ${expected}.`,
-    );
-  }
-}
-
-function assertValidAssetIssuer(assetIssuer: string, fieldName = 'assetIssuer'): void {
-  if (typeof assetIssuer !== 'string' || !StrKey.isValidEd25519PublicKey(assetIssuer)) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Invalid ${fieldName} address "${String(assetIssuer)}": expected a valid Stellar G... Ed25519 public key.`,
-    );
-  }
-}
-
-function createSourceAccount(source: string, sourceSequence: string): Account | MuxedAccount {
-  if (StrKey.isValidMed25519PublicKey(source)) {
-    return MuxedAccount.fromAddress(source, sourceSequence);
-  }
-  return new Account(source, sourceSequence);
-}
-
-function resolveAsset(
-  assetCode: string,
-  assetIssuer?: string,
-  issuerFieldName = 'assetIssuer',
-): Asset {
-  if (typeof assetCode !== 'string' || !assetCode.trim()) {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      'Asset code must be a non-empty string.',
-    );
-  }
+function resolveAsset(assetCode: string, assetIssuer?: string): Asset {
   const normalized = assetCode.trim();
   if (
     (normalized.toUpperCase() === 'XLM' || normalized.toLowerCase() === 'native') &&
-    assetIssuer === undefined
+    !assetIssuer
   ) {
     return Asset.native();
   }
-  if (assetIssuer === undefined || assetIssuer === '') {
-    throw new StellarKitError(
-      StellarErrorCode.TRANSACTION_MALFORMED,
-      `Asset issuer (${issuerFieldName}) is required for non-native asset "${assetCode}".`,
-    );
+  if (!assetIssuer) {
+    throw new Error(`Asset issuer is required for non-native asset "${assetCode}".`);
   }
-  assertValidAssetIssuer(assetIssuer, issuerFieldName);
   return new Asset(normalized, assetIssuer);
 }
 
@@ -200,22 +39,100 @@ function applyTimeoutAndMemo(
   builder: TransactionBuilder,
   timeout?: number,
   memo?: Memo,
+  preconditions?: TransactionPreconditionsInput,
 ): Transaction {
   if (memo) {
     builder.addMemo(memo);
   }
-  return builder.setTimeout(timeout ?? DEFAULT_TX_TIMEOUT).build();
+  return applyPreconditions(builder, preconditions, timeout).build();
+}
+
+export interface TransactionPreconditionsInput {
+  ledgerBounds?: { minLedger: number; maxLedger: number } | undefined;
+  minAccountSequence?: string | undefined;
+  minAccountSequenceAge?: number | bigint | undefined;
+  minAccountSequenceLedgerGap?: number | undefined;
+  extraSigners?: string[] | undefined;
+}
+
+/** Apply CAP-21 constraints while preserving the existing 180-second timeout default. */
+export function applyPreconditions(
+  builder: TransactionBuilder,
+  preconditions?: TransactionPreconditionsInput,
+  timeout?: number,
+): TransactionBuilder {
+  try {
+    const invalid = (message: string): never => {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, message);
+    };
+    const uint32 = (value: number, label: string): void => {
+      if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff)
+        invalid(`${label} must be a non-negative uint32.`);
+    };
+    const p = preconditions;
+    if (p?.ledgerBounds !== undefined) {
+      const { minLedger, maxLedger } = p.ledgerBounds;
+      uint32(minLedger, 'minLedger');
+      uint32(maxLedger, 'maxLedger');
+      // Stellar reserves maxLedger=0 for an unbounded upper ledger.
+      if (maxLedger !== 0 && minLedger > maxLedger) invalid('minLedger must not exceed maxLedger.');
+    }
+    if (
+      p?.minAccountSequence !== undefined &&
+      (typeof p.minAccountSequence !== 'string' ||
+        !/^\d+$/.test(p.minAccountSequence) ||
+        BigInt(p.minAccountSequence) > (1n << 63n) - 1n)
+    )
+      invalid('minAccountSequence must be a non-negative int64 decimal string.');
+    if (p?.minAccountSequenceAge !== undefined) {
+      const age = p.minAccountSequenceAge;
+      if (
+        (typeof age !== 'number' && typeof age !== 'bigint') ||
+        (typeof age === 'number' && !Number.isSafeInteger(age)) ||
+        age < 0 ||
+        BigInt(age) > (1n << 64n) - 1n
+      )
+        invalid('minAccountSequenceAge must be a non-negative uint64 bigint or safe integer.');
+    }
+    if (p?.minAccountSequenceLedgerGap !== undefined)
+      uint32(p.minAccountSequenceLedgerGap, 'minAccountSequenceLedgerGap');
+    if (p?.extraSigners !== undefined) {
+      if (
+        !Array.isArray(p.extraSigners) ||
+        p.extraSigners.length > 2 ||
+        new Set(p.extraSigners).size !== p.extraSigners.length
+      )
+        invalid('extraSigners must contain at most two distinct signer keys.');
+      for (const signer of p.extraSigners) {
+        if (!StrKey.isValidEd25519PublicKey(signer) && !StrKey.isValidSignedPayload(signer))
+          invalid('extraSigners must be valid G... or P... signer keys.');
+      }
+    }
+    if (p?.ledgerBounds)
+      builder.setLedgerbounds(p.ledgerBounds.minLedger, p.ledgerBounds.maxLedger);
+    if (p?.minAccountSequence !== undefined) builder.setMinAccountSequence(p.minAccountSequence);
+    if (p?.minAccountSequenceAge !== undefined)
+      builder.setMinAccountSequenceAge(BigInt(p.minAccountSequenceAge));
+    if (p?.minAccountSequenceLedgerGap !== undefined)
+      builder.setMinAccountSequenceLedgerGap(p.minAccountSequenceLedgerGap);
+    if (p?.extraSigners !== undefined) builder.setExtraSigners([...p.extraSigners]);
+    return builder.setTimeout(timeout ?? DEFAULT_TX_TIMEOUT);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
 }
 
 export interface CommonTxParams {
   source: string;
   sourceSequence: string;
-  network: NetworkName;
+  network: CustomNetworkName;
   fee?: string;
   /** Transaction timeout in seconds. Defaults to 180s. Pass 0 for infinite timeout. */
   timeout?: number;
   /** Optional Stellar transaction memo. */
   memo?: Memo;
+  /** Optional CAP-21 transaction preconditions. */
+  preconditions?: TransactionPreconditionsInput | undefined;
 }
 
 export interface BuildPaymentParams extends CommonTxParams {
@@ -239,14 +156,9 @@ export function buildPayment(params: BuildPaymentParams): Transaction {
       timeout,
       memo,
     } = params;
-
-    assertValidSourceAddress(source, 'source');
-    assertValidDestinationAddress(destination, true, 'destination');
-    validateStellarAmount(amount, { fieldName: 'amount' });
-
     const networkConfig = getNetwork(network);
-    const asset = resolveAsset(assetCode, assetIssuer, 'assetIssuer');
-    const account = createSourceAccount(source, sourceSequence);
+    const asset = resolveAsset(assetCode, assetIssuer);
+    const account = new Account(source, sourceSequence);
 
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
@@ -259,7 +171,7 @@ export function buildPayment(params: BuildPaymentParams): Transaction {
       }),
     );
 
-    return applyTimeoutAndMemo(builder, timeout, memo);
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -278,13 +190,8 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
   try {
     const { source, sourceSequence, destination, startingBalance, network, fee, timeout, memo } =
       params;
-
-    assertValidSourceAddress(source, 'source');
-    assertValidDestinationAddress(destination, false, 'destination');
-    validateStellarAmount(startingBalance, { fieldName: 'startingBalance' });
-
     const networkConfig = getNetwork(network);
-    const account = createSourceAccount(source, sourceSequence);
+    const account = new Account(source, sourceSequence);
 
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
@@ -296,7 +203,7 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
       }),
     );
 
-    return applyTimeoutAndMemo(builder, timeout, memo);
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -305,23 +212,17 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
 export interface BuildTrustlineParams extends CommonTxParams {
   assetCode: string;
   assetIssuer: string;
-  limit?: string;
+  limit?: string | undefined;
 }
 
 export function buildTrustline(params: BuildTrustlineParams): Transaction {
   try {
     const { source, sourceSequence, assetCode, assetIssuer, limit, network, fee, timeout, memo } =
       params;
-
-    assertValidSourceAddress(source, 'source');
-    assertValidAssetIssuer(assetIssuer, 'assetIssuer');
-    if (limit !== undefined) {
-      validateStellarAmount(limit, { allowZero: true, fieldName: 'limit' });
-    }
-
     const networkConfig = getNetwork(network);
+
     const asset = new Asset(assetCode, assetIssuer);
-    const account = createSourceAccount(source, sourceSequence);
+    const account = new Account(source, sourceSequence);
 
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
@@ -329,11 +230,11 @@ export function buildTrustline(params: BuildTrustlineParams): Transaction {
     }).addOperation(
       Operation.changeTrust({
         asset,
-        limit,
+        ...(limit !== undefined ? { limit } : {}),
       }),
     );
 
-    return applyTimeoutAndMemo(builder, timeout, memo);
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -365,29 +266,17 @@ export function buildBatchPayment(params: BuildBatchPaymentParams): Transaction 
     } = params;
 
     if (!Array.isArray(destinations) || destinations.length === 0) {
-      throw new StellarKitError(
-        StellarErrorCode.TRANSACTION_MALFORMED,
-        'Batch payment requires at least one destination.',
-      );
+      throw new Error('Batch payment requires at least one destination.');
     }
     if (destinations.length > MAX_OPERATIONS_PER_TX) {
-      throw new StellarKitError(
-        StellarErrorCode.TRANSACTION_MALFORMED,
+      throw new Error(
         `Batch payment supports at most ${MAX_OPERATIONS_PER_TX} destinations per transaction (received ${destinations.length}).`,
       );
     }
 
-    assertValidSourceAddress(source, 'source');
-
-    for (let i = 0; i < destinations.length; i++) {
-      const dest = destinations[i];
-      assertValidDestinationAddress(dest?.destination, true, `destinations[${i}].destination`);
-      validateStellarAmount(dest?.amount, { fieldName: `destinations[${i}].amount` });
-    }
-
     const networkConfig = getNetwork(network);
-    const asset = resolveAsset(assetCode, assetIssuer, 'assetIssuer');
-    const account = createSourceAccount(source, sourceSequence);
+    const asset = resolveAsset(assetCode, assetIssuer);
+    const account = new Account(source, sourceSequence);
 
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
@@ -404,7 +293,76 @@ export function buildBatchPayment(params: BuildBatchPaymentParams): Transaction 
       );
     }
 
-    return applyTimeoutAndMemo(builder, timeout, memo);
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface BuildBatchPaymentChunkedParams extends BuildBatchPaymentParams {
+  /** Operations per transaction, from 1 to 100. Defaults to 100. */
+  chunkSize?: number;
+}
+
+export interface ChunkedBatchPayment {
+  transactions: Transaction[];
+  totalOperations: number;
+  totalAmountStroops: bigint;
+}
+
+/** Build sequential chunks without submitting; sourceSequence is the current on-chain value. */
+export function buildBatchPaymentChunked(
+  params: BuildBatchPaymentChunkedParams,
+): ChunkedBatchPayment {
+  try {
+    const chunkSize = params.chunkSize ?? MAX_OPERATIONS_PER_TX;
+    if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > MAX_OPERATIONS_PER_TX)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'chunkSize must be an integer from 1 to 100.',
+      );
+    if (!Array.isArray(params.destinations) || params.destinations.length === 0)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Chunked batch payment requires at least one destination.',
+      );
+    if (typeof params.sourceSequence !== 'string' || !/^\d+$/.test(params.sourceSequence))
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'sourceSequence must be a non-negative decimal string.',
+      );
+    const sequence = BigInt(params.sourceSequence);
+    const count = Math.ceil(params.destinations.length / chunkSize);
+    if (sequence + BigInt(count) > (1n << 63n) - 1n)
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Chunked transaction sequence exceeds int64.',
+      );
+    let totalAmountStroops = 0n;
+    for (const destination of params.destinations) {
+      const amount = xlmToStroops(destination.amount);
+      if (amount <= 0n)
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'Payment amounts must be positive.',
+        );
+      totalAmountStroops += amount;
+    }
+    const transactions: Transaction[] = [];
+    for (
+      let offset = 0, index = 0;
+      offset < params.destinations.length;
+      offset += chunkSize, index++
+    ) {
+      transactions.push(
+        buildBatchPayment({
+          ...params,
+          sourceSequence: (sequence + BigInt(index)).toString(),
+          destinations: params.destinations.slice(offset, offset + chunkSize),
+        }),
+      );
+    }
+    return { transactions, totalOperations: params.destinations.length, totalAmountStroops };
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -440,15 +398,10 @@ export function buildPathPayment(params: BuildPathPaymentParams): Transaction {
       memo,
     } = params;
 
-    assertValidSourceAddress(source, 'source');
-    assertValidDestinationAddress(destination, true, 'destination');
-    validateStellarAmount(sendMax, { fieldName: 'sendMax' });
-    validateStellarAmount(destAmount, { fieldName: 'destAmount' });
-
     const networkConfig = getNetwork(network);
-    const sendAsset = resolveAsset(sendAssetCode, sendAssetIssuer, 'sendAssetIssuer');
-    const destAsset = resolveAsset(destAssetCode, destAssetIssuer, 'destAssetIssuer');
-    const account = createSourceAccount(source, sourceSequence);
+    const sendAsset = resolveAsset(sendAssetCode, sendAssetIssuer);
+    const destAsset = resolveAsset(destAssetCode, destAssetIssuer);
+    const account = new Account(source, sourceSequence);
 
     const builder = new TransactionBuilder(account, {
       fee: fee || BASE_FEE,
@@ -464,19 +417,27 @@ export function buildPathPayment(params: BuildPathPaymentParams): Transaction {
       }),
     );
 
-    return applyTimeoutAndMemo(builder, timeout, memo);
+    return applyTimeoutAndMemo(builder, timeout, memo, params.preconditions);
   } catch (error) {
     throw mapStellarError(error);
   }
 }
 
 export interface BuildAndSignTransactionParams {
-  /** Builder callback returning an unsigned Stellar Transaction or base64 XDR string. */
-  build: () => Transaction | string | Promise<Transaction | string>;
+  /** Builder callback returning an unsigned Stellar Transaction. */
+  build: () => Transaction | Promise<Transaction>;
   /** Wallet adapter used to sign the built transaction. */
   adapter: WalletAdapter;
   /** Target Stellar network for signing. */
-  network: NetworkName;
+  network: CustomNetworkName;
+  /** Optional observability lifecycle hooks. */
+  hooks?: StellarKitHooks;
+  /**
+   * Ask the wallet which network it is on before anything is built or signed, and refuse with
+   * `NETWORK_MISMATCH` when it differs from `network`. An adapter that cannot report its network
+   * is not refused. Defaults to `false`.
+   */
+  strictNetworkCheck?: boolean;
 }
 
 export interface BuildAndSignResult {
@@ -485,21 +446,34 @@ export interface BuildAndSignResult {
 }
 
 /**
- * Convenience helper that builds a transaction, verifies its network passphrase
- * against `network`, and signs it with the provided wallet adapter in a single call.
+ * Convenience helper that builds a transaction and signs it with the provided
+ * wallet adapter in a single call.
  */
 export async function buildAndSignTransaction(
   params: BuildAndSignTransactionParams,
 ): Promise<BuildAndSignResult> {
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
   try {
     const { build, adapter, network } = params;
     // Validate network upfront before invoking builder or wallet prompt
     getNetwork(network);
-    const built = await build();
-    const transaction = verifyTransactionNetwork(built, network) as Transaction;
+    if (params.strictNetworkCheck) {
+      await assertWalletNetworkMatch(adapter, network);
+    }
+    const transaction = await build();
     const signedXdr = await adapter.signTransaction(transaction, network);
     return { transaction, signedXdr };
   } catch (error) {
-    throw mapStellarError(error);
+    const mapped = mapStellarError(error);
+    if (hooks?.onError) {
+      invokeHookSafely(hooks.onError, {
+        network: params.network,
+        operation: 'buildAndSignTransaction',
+        error: mapped,
+        durationMs: Date.now() - startTime,
+      });
+    }
+    throw mapped;
   }
 }
