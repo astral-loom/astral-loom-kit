@@ -15,6 +15,12 @@ import { inspectTransactionXdr } from './inspect';
 import { buildBatchPayment, buildPayment } from './helpers';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const sourceKeypair = Keypair.random();
 const feePayerKeypair = Keypair.random();
 const destAccount = Keypair.random().publicKey();
@@ -82,10 +88,10 @@ describe('inspectTransactionXdr', () => {
     expect(withoutNet.memo).toEqual({ type: 'text', value: 'invoice-42' });
     expect(withoutNet.preconditions.timeBounds).not.toBeNull();
     expect(withoutNet.signatures).toHaveLength(1);
-    expect(withoutNet.signatures[0].hint).toHaveLength(8);
-    expect(withoutNet.signatures[0].signatureBase64.length).toBeGreaterThan(0);
+    expect(getTestItem(withoutNet.signatures, 0).hint).toHaveLength(8);
+    expect(getTestItem(withoutNet.signatures, 0).signatureBase64.length).toBeGreaterThan(0);
     expect(withoutNet.operations).toHaveLength(1);
-    expect(withoutNet.operations[0].type).toBe('payment');
+    expect(getTestItem(withoutNet.operations, 0).type).toBe('payment');
     expect(withoutNet.soroban).toBeNull();
 
     const withNet = inspectTransactionXdr(tx.toXDR(), 'testnet');
@@ -182,7 +188,7 @@ describe('inspectTransactionXdr', () => {
     expect(inspected.source).toBe(sourceKeypair.publicKey());
     expect(inspected.sequence).toBe('7');
     expect(inspected.operations).toHaveLength(1);
-    expect(inspected.operations[0].type).toBe('createAccount');
+    expect(getTestItem(inspected.operations, 0).type).toBe('createAccount');
   });
 
   it('decodes Soroban contract invocations with BigInt args and footprint resources', () => {
@@ -206,7 +212,7 @@ describe('inspectTransactionXdr', () => {
 
     expect(inspected.envelopeType).toBe('v1');
     expect(inspected.operations).toHaveLength(1);
-    expect(inspected.operations[0].type).toBe('invokeHostFunction');
+    expect(getTestItem(inspected.operations, 0).type).toBe('invokeHostFunction');
     expect(inspected.soroban).toEqual({
       footprint: { readOnly: 1, readWrite: 1, total: 2 },
       instructions: 250000,
