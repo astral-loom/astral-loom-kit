@@ -12,6 +12,11 @@ import { XBullAdapter, XBullSDK } from './xbull';
 import type { NetworkName } from '../network';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 function buildTransaction(passphrase: string): Transaction {
   return new TransactionBuilder(new Account(Keypair.random().publicKey(), '10'), {
     fee: '100',
@@ -48,6 +53,7 @@ describe('XBullAdapter', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('reports availability via isConnected()', async () => {
@@ -116,7 +122,7 @@ describe('XBullAdapter', () => {
 
     const parsed = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
     expect(parsed.signatures).toHaveLength(1);
-    expect(signer.verify(parsed.hash(), parsed.signatures[0].signature)).toBe(true);
+    expect(signer.verify(parsed.hash(), getTestItem(parsed.signatures, 0).signature)).toBe(true);
   });
 
   it('rejects signTransaction when xBull is missing or network is unknown', async () => {
@@ -129,5 +135,48 @@ describe('XBullAdapter', () => {
     await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
       code: StellarErrorCode.WALLET_NOT_INSTALLED,
     });
+  });
+
+  it('times out a hanging signing request and releases the guard afterwards', async () => {
+    vi.useFakeTimers();
+    const tx = buildTransaction(Networks.TESTNET);
+    const fastAdapter = new XBullAdapter({ signingTimeoutMs: 50 });
+    mockSdk.signXDR.mockImplementationOnce(() => new Promise(() => undefined));
+
+    const assertion = expect(fastAdapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
+      code: StellarErrorCode.SIGNING_TIMEOUT,
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    await assertion;
+
+    mockSdk.signXDR.mockResolvedValueOnce('signed_after_timeout');
+    await expect(fastAdapter.signTransaction(tx, 'testnet')).resolves.toBe('signed_after_timeout');
+  });
+
+  it('rejects concurrent signing requests and recovers after the first settles', async () => {
+    const tx = buildTransaction(Networks.TESTNET);
+    let resolveSign: (value: string) => void = () => undefined;
+    let notifyCalled: () => void = () => undefined;
+    const called = new Promise<void>((resolve) => {
+      notifyCalled = resolve;
+    });
+    mockSdk.signXDR.mockImplementationOnce(() => {
+      notifyCalled();
+      return new Promise((resolve) => {
+        resolveSign = resolve;
+      });
+    });
+
+    const first = adapter.signTransaction(tx, 'testnet');
+    await called;
+    await expect(adapter.signTransaction(tx, 'testnet')).rejects.toMatchObject({
+      code: StellarErrorCode.SIGNING_IN_PROGRESS,
+    });
+
+    resolveSign('first_signed');
+    await expect(first).resolves.toBe('first_signed');
+
+    mockSdk.signXDR.mockResolvedValueOnce('second_signed');
+    await expect(adapter.signTransaction(tx, 'testnet')).resolves.toBe('second_signed');
   });
 });

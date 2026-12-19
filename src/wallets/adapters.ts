@@ -1,6 +1,7 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import { NetworkName, getNetwork } from '../network';
-import { mapStellarError } from '../errors';
+import { CustomNetworkName, getNetwork, NetworkName } from '../network';
+import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
+import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 /**
  * Interface for Wallet Adapters.
@@ -12,11 +13,24 @@ export interface WalletAdapter {
   /** Gets the public key if already connected */
   getPublicKey(): Promise<string | null>;
   /** Signs a transaction */
-  signTransaction(transaction: Transaction, network: NetworkName): Promise<string>;
+  signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string>;
   /** Checks if the wallet is available/connected */
   isConnected(): Promise<boolean>;
   /** Optional hook to clear local adapter session state */
   disconnect?(): Promise<void> | void;
+  /**
+   * Optional: the network the wallet is switched to, as a network name or passphrase, or `null`
+   * when the wallet cannot tell. Used by `assertWalletNetworkMatch` to catch a dApp on testnet
+   * talking to a wallet on mainnet before anything is signed. A plain value is accepted as well
+   * as a promise, as `WatchableWalletAdapter` already allows.
+   */
+  getNetwork?(): Promise<NetworkName | string | null> | NetworkName | string | null;
+  /**
+   * Optional: signs `message` per SEP-53 and returns the base64 Ed25519 signature. Pass
+   * `address` to require a particular account; a signature from another one is refused.
+   * Check it with `verifySep53Message`.
+   */
+  signMessage?(message: string, options?: { address?: string }): Promise<string>;
 }
 
 type FreighterError = string | { code?: number; message?: string };
@@ -30,6 +44,19 @@ interface FreighterModule {
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },
   ) => Promise<{ signedTxXdr: string; signerAddress?: string; error?: FreighterError }>;
+  getNetwork?: () => Promise<{
+    network: string;
+    networkPassphrase: string;
+    error?: FreighterError;
+  }>;
+  signMessage?: (
+    message: string,
+    opts?: { networkPassphrase?: string; address?: string },
+  ) => Promise<{
+    signedMessage: string | Uint8Array | null;
+    signerAddress: string;
+    error?: FreighterError;
+  }>;
 }
 
 function extractFreighterError(error: FreighterError): string {
@@ -43,6 +70,12 @@ function extractFreighterError(error: FreighterError): string {
 }
 
 export class FreighterAdapter implements WalletAdapter {
+  private readonly signingGuard: SigningGuard;
+
+  constructor(options: WalletAdapterOptions = {}) {
+    this.signingGuard = new SigningGuard(options);
+  }
+
   private async getFreighter(): Promise<FreighterModule> {
     const mod = await import('@stellar/freighter-api');
     return ((mod as unknown as { default?: FreighterModule }).default ||
@@ -82,19 +115,83 @@ export class FreighterAdapter implements WalletAdapter {
     }
   }
 
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
-      const freighter = await this.getFreighter();
-      const response = await freighter.signTransaction(transaction.toXDR(), {
-        networkPassphrase: networkConfig.networkPassphrase,
+      return await this.signingGuard.run(async () => {
+        const freighter = await this.getFreighter();
+        const response = await freighter.signTransaction(transaction.toXDR(), {
+          networkPassphrase: networkConfig.networkPassphrase,
+        });
+        if (response.error) {
+          throw new Error(extractFreighterError(response.error));
+        }
+        return response.signedTxXdr;
       });
-      if (response.error) {
-        throw new Error(extractFreighterError(response.error));
-      }
-      return response.signedTxXdr;
     } catch (error) {
       throw mapStellarError(error);
+    }
+  }
+
+  /**
+   * The base64 SEP-53 signature of `message`. Freighter API v4 returns base64 and v3 a Buffer;
+   * both come back as base64. A signature from an account other than `options.address` is refused.
+   */
+  async signMessage(message: string, options: { address?: string } = {}): Promise<string> {
+    try {
+      return await this.signingGuard.run(async () => {
+        const freighter = await this.getFreighter();
+        if (!freighter.signMessage) {
+          throw new StellarKitError(
+            StellarErrorCode.WALLET_NOT_INSTALLED,
+            'This version of Freighter cannot sign messages.',
+          );
+        }
+        const response = await freighter.signMessage(
+          message,
+          options.address ? { address: options.address } : {},
+        );
+        if (response.error) {
+          const code = typeof response.error === 'object' ? response.error.code : undefined;
+          if (code === -4) {
+            throw new StellarKitError(
+              StellarErrorCode.USER_REJECTED,
+              extractFreighterError(response.error),
+            );
+          }
+          throw new Error(extractFreighterError(response.error));
+        }
+        if (
+          options.address &&
+          response.signerAddress &&
+          response.signerAddress !== options.address
+        ) {
+          throw new StellarKitError(
+            StellarErrorCode.BAD_AUTH,
+            `Freighter signed with ${response.signerAddress}, not the requested ${options.address}.`,
+          );
+        }
+        const signed = response.signedMessage;
+        if (!signed) {
+          throw new Error('Freighter did not return a signature.');
+        }
+        return typeof signed === 'string' ? signed : Buffer.from(signed).toString('base64');
+      });
+    } catch (error) {
+      throw mapStellarError(error);
+    }
+  }
+
+  /** The passphrase of the network Freighter is switched to, or `null` when it cannot say. */
+  async getNetwork(): Promise<string | null> {
+    try {
+      const freighter = await this.getFreighter();
+      if (!freighter.getNetwork) return null;
+      const response = await freighter.getNetwork();
+      if (response.error) return null;
+      return response.networkPassphrase || response.network || null;
+    } catch {
+      return null;
     }
   }
 

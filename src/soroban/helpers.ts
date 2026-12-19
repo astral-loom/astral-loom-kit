@@ -3,7 +3,8 @@ import {
   Address,
   BASE_FEE,
   Contract,
-  Memo,
+  Operation,
+  SorobanDataBuilder,
   StrKey,
   Transaction,
   TransactionBuilder,
@@ -13,14 +14,17 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
-  type LoomRequestCache,
-  NetworkName,
+  CustomNetworkName,
+  LoomRequestCache,
   SIMULATION_SOURCE_ACCOUNT,
   createSorobanServer,
   getNetwork,
 } from '../network';
+import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
-import { DEFAULT_TX_TIMEOUT } from '../transactions/helpers';
+import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
+import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
+import type { WalletAdapter } from '../wallets/adapters';
 
 export type ScValTypeHint =
   | 'address'
@@ -38,17 +42,10 @@ export type ScValTypeHint =
   | 'i256'
   | 'void';
 
-export interface InvokeContractParams {
+export interface InvokeContractParams extends CommonTxParams {
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
-  source: string;
-  sourceSequence: string;
-  network: NetworkName;
-  fee?: string;
-  /** Transaction timeout in seconds. Defaults to 180s. */
-  timeout?: number;
-  memo?: Memo;
+  args?: xdr.ScVal[] | undefined;
 }
 
 /**
@@ -89,7 +86,7 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
       builder.addMemo(memo);
     }
 
-    return builder.setTimeout(timeout ?? DEFAULT_TX_TIMEOUT).build();
+    return applyPreconditions(builder, params.preconditions, timeout).build();
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -133,17 +130,24 @@ export function scValToJs<T = unknown>(val: xdr.ScVal): T {
 
 export interface SimulateContractParams {
   transaction: Transaction;
-  network: NetworkName;
-  rpcUrl?: string;
-  server?: rpc.Server;
+  network: CustomNetworkName;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
+  /** Optional metadata forwarded to observability hooks. */
+  contractId?: string;
+  /** Optional metadata forwarded to observability hooks. */
+  method?: string;
 }
 
 export type SimulateContractResult<T = unknown> =
   | {
       status: 'success';
       minResourceFee: string;
-      retval?: xdr.ScVal;
-      decodedResult?: T;
+      retval?: xdr.ScVal | undefined;
+      decodedResult?: T | undefined;
       simulation: rpc.Api.SimulateTransactionSuccessResponse;
     }
   | {
@@ -160,15 +164,40 @@ export type SimulateContractResult<T = unknown> =
 export async function simulateContractCall<T = unknown>(
   params: SimulateContractParams,
 ): Promise<SimulateContractResult<T>> {
+  const abortCtx = createManagedAbortContext({
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
+  if (hooks?.onSimulationStart) {
+    invokeHookSafely(hooks.onSimulationStart, {
+      network: params.network,
+      contractId: params.contractId,
+      method: params.method,
+      timestamp: startTime,
+    });
+  }
   try {
+    abortCtx.throwIfAborted();
     const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
-    const simResponse = await server.simulateTransaction(params.transaction);
+    const simResponse = await abortCtx.race(server.simulateTransaction(params.transaction));
 
     if (rpc.Api.isSimulationError(simResponse)) {
       throw mapStellarError(simResponse);
     }
 
     if (rpc.Api.isSimulationRestore(simResponse)) {
+      if (hooks?.onSimulationEnd) {
+        invokeHookSafely(hooks.onSimulationEnd, {
+          network: params.network,
+          status: 'restore',
+          durationMs: Date.now() - startTime,
+          minResourceFee: simResponse.minResourceFee,
+          contractId: params.contractId,
+          method: params.method,
+        });
+      }
       return {
         status: 'restore',
         minResourceFee: simResponse.minResourceFee,
@@ -178,53 +207,73 @@ export async function simulateContractCall<T = unknown>(
     }
 
     const retval = simResponse.result?.retval;
+    if (hooks?.onSimulationEnd) {
+      invokeHookSafely(hooks.onSimulationEnd, {
+        network: params.network,
+        status: 'success',
+        durationMs: Date.now() - startTime,
+        minResourceFee: simResponse.minResourceFee,
+        contractId: params.contractId,
+        method: params.method,
+      });
+    }
     return {
       status: 'success',
       minResourceFee: simResponse.minResourceFee,
       retval,
-      decodedResult: retval ? scValToJs<T>(retval) : undefined,
+      decodedResult: retval !== undefined ? scValToJs<T>(retval) : undefined,
       simulation: simResponse,
     };
   } catch (error) {
-    throw mapStellarError(error);
+    const mapped = mapStellarError(error);
+    if (hooks) {
+      const durationMs = Date.now() - startTime;
+      if (hooks.onSimulationEnd) {
+        invokeHookSafely(hooks.onSimulationEnd, {
+          network: params.network,
+          status: 'error',
+          durationMs,
+          contractId: params.contractId,
+          method: params.method,
+          error: mapped,
+        });
+      }
+      if (hooks.onError) {
+        invokeHookSafely(hooks.onError, {
+          network: params.network,
+          operation: 'simulateContractCall',
+          error: mapped,
+          durationMs,
+        });
+      }
+    }
+    throw mapped;
+  } finally {
+    abortCtx.cleanup();
   }
 }
 
 export interface ReadContractParams {
-  cache?: LoomRequestCache;
   contractId: string;
   method: string;
-  args?: xdr.ScVal[];
-  network: NetworkName;
-  source?: string;
-  rpcUrl?: string;
-  server?: rpc.Server;
+  args?: xdr.ScVal[] | undefined;
+  network: CustomNetworkName;
+  source?: string | undefined;
+  rpcUrl?: string | undefined;
+  server?: rpc.Server | undefined;
+  /** Optional request cache for deduplicating and caching read-only calls. */
+  cache?: LoomRequestCache;
+  /** Optional per-call TTL override in milliseconds when `cache` is provided. */
+  cacheTtlMs?: number;
+  /** Optional AbortSignal to cancel the read-only simulation. */
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number | undefined;
+  hooks?: StellarKitHooks | undefined;
 }
 
-// A caller-supplied server may use a different endpoint even on the same network.
-const serverIds = new WeakMap<rpc.Server, number>();
-let nextServerId = 0;
-
-function readKey({
-  network,
-  contractId,
-  method,
-  args,
-  source,
-  rpcUrl,
-  server,
-}: ReadContractParams): string {
-  if (server && !serverIds.has(server)) serverIds.set(server, ++nextServerId);
-  return (
-    `readContract:${network}:${contractId}:` +
-    JSON.stringify([
-      method,
-      (args ?? []).map((arg) => arg.toXDR('base64')),
-      source ?? SIMULATION_SOURCE_ACCOUNT,
-      rpcUrl,
-      server && serverIds.get(server),
-    ])
-  );
+function deriveReadContractCacheKey(params: ReadContractParams): string {
+  const encodedArgs = (params.args ?? []).map((arg) => arg.toXDR('base64')).join(',');
+  return `readContract:${params.network}:${params.contractId}:${params.method.trim()}:[${encodedArgs}]`;
 }
 
 /**
@@ -232,46 +281,56 @@ function readKey({
  * or on-chain fee required) and returns the decoded native JS value.
  */
 export async function readContract<T = unknown>(params: ReadContractParams): Promise<T> {
+  const executeRead = async (): Promise<T> => {
+    const tx = buildInvokeContractTx({
+      contractId: params.contractId,
+      method: params.method,
+      args: params.args,
+      source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
+      sourceSequence: '0',
+      network: params.network,
+    });
+
+    const sim = await simulateContractCall<T>({
+      transaction: tx,
+      network: params.network,
+      rpcUrl: params.rpcUrl,
+      server: params.server,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+      hooks: params.hooks,
+      contractId: params.contractId,
+      method: params.method,
+    });
+
+    if (sim.status === 'restore') {
+      throw new StellarKitError(
+        StellarErrorCode.RESTORE_REQUIRED,
+        'Soroban contract data has expired and must be restored before reading.',
+        sim.simulation,
+      );
+    }
+
+    return sim.decodedResult as T;
+  };
+
   try {
-    return params.cache
-      ? await params.cache.getOrLoad(readKey(params), () => simulateRead<T>(params))
-      : await simulateRead<T>(params);
+    if (params.cache) {
+      const cacheKey = deriveReadContractCacheKey(params);
+      return await params.cache.getOrFetch<T>(cacheKey, executeRead, params.cacheTtlMs);
+    }
+    return await executeRead();
   } catch (error) {
     throw mapStellarError(error);
   }
 }
 
-async function simulateRead<T>(params: ReadContractParams): Promise<T> {
-  const tx = buildInvokeContractTx({
-    contractId: params.contractId,
-    method: params.method,
-    args: params.args,
-    source: params.source ?? SIMULATION_SOURCE_ACCOUNT,
-    sourceSequence: '0',
-    network: params.network,
-  });
-
-  const sim = await simulateContractCall<T>({
-    transaction: tx,
-    network: params.network,
-    rpcUrl: params.rpcUrl,
-    server: params.server,
-  });
-
-  if (sim.status === 'restore') {
-    throw new StellarKitError(
-      StellarErrorCode.RESTORE_REQUIRED,
-      'Soroban contract data has expired and must be restored before reading.',
-      sim.simulation,
-    );
-  }
-
-  return sim.decodedResult as T;
-}
-
 export interface PrepareContractTxParams extends InvokeContractParams {
   rpcUrl?: string;
   server?: rpc.Server;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  hooks?: StellarKitHooks;
 }
 
 /**
@@ -286,6 +345,11 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
       transaction: unsignedTx,
       network: params.network,
       server,
+      signal: params.signal,
+      timeoutMs: params.timeoutMs,
+      hooks: params.hooks,
+      contractId: params.contractId,
+      method: params.method,
     });
 
     if (sim.status === 'restore') {
@@ -305,21 +369,24 @@ export async function prepareContractTx(params: PrepareContractTxParams): Promis
 export interface SubmitAndPollParams {
   /** Signed Stellar transaction or base64 XDR envelope. */
   transaction: Transaction | string;
-  network: NetworkName;
+  network: CustomNetworkName;
   rpcUrl?: string;
   server?: rpc.Server;
   /** Polling interval in milliseconds. Defaults to 1000ms. */
   pollIntervalMs?: number;
   /** Maximum number of poll attempts before timing out. Defaults to 30. */
   maxAttempts?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  hooks?: StellarKitHooks;
 }
 
 export interface SubmitAndPollResult<T = unknown> {
   hash: string;
   status: 'SUCCESS';
   ledger: number;
-  returnValue?: xdr.ScVal;
-  decodedResult?: T;
+  returnValue?: xdr.ScVal | undefined;
+  decodedResult?: T | undefined;
   response: rpc.Api.GetSuccessfulTransactionResponse;
 }
 
@@ -330,7 +397,15 @@ export interface SubmitAndPollResult<T = unknown> {
 export async function submitAndPollTx<T = unknown>(
   params: SubmitAndPollParams,
 ): Promise<SubmitAndPollResult<T>> {
+  const abortCtx = createManagedAbortContext({
+    signal: params.signal,
+    timeoutMs: params.timeoutMs,
+  });
+  const { hooks } = params;
+  const startTime = hooks ? Date.now() : 0;
+  let submittedHash: string | undefined;
   try {
+    abortCtx.throwIfAborted();
     const { network, rpcUrl, pollIntervalMs = 1000, maxAttempts = 30 } = params;
     const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
     const server = params.server ?? createSorobanServer(network, rpcUrl);
@@ -343,7 +418,7 @@ export async function submitAndPollTx<T = unknown>(
           ) as Transaction)
         : params.transaction;
 
-    const sendResp = await server.sendTransaction(tx);
+    const sendResp = await abortCtx.race(server.sendTransaction(tx));
     if (sendResp.status === 'ERROR') {
       throw new StellarKitError(
         StellarErrorCode.SIMULATION_FAILED,
@@ -352,17 +427,36 @@ export async function submitAndPollTx<T = unknown>(
       );
     }
 
+    submittedHash = sendResp.hash;
+    if (hooks?.onTxSubmitted) {
+      invokeHookSafely(hooks.onTxSubmitted, {
+        network,
+        hash: sendResp.hash,
+        timestamp: Date.now(),
+      });
+    }
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const statusResp = await server.getTransaction(sendResp.hash);
+      abortCtx.throwIfAborted();
+      const statusResp = await abortCtx.race(server.getTransaction(sendResp.hash));
 
       if (statusResp.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         const returnValue = statusResp.returnValue;
+        if (hooks?.onTxConfirmed) {
+          invokeHookSafely(hooks.onTxConfirmed, {
+            network,
+            hash: sendResp.hash,
+            ledger: statusResp.ledger,
+            durationMs: Date.now() - startTime,
+            status: 'SUCCESS',
+          });
+        }
         return {
           hash: sendResp.hash,
           status: 'SUCCESS',
           ledger: statusResp.ledger,
           returnValue,
-          decodedResult: returnValue ? scValToJs<T>(returnValue) : undefined,
+          decodedResult: returnValue !== undefined ? scValToJs<T>(returnValue) : undefined,
           response: statusResp,
         };
       }
@@ -376,7 +470,7 @@ export async function submitAndPollTx<T = unknown>(
       }
 
       if (attempt < maxAttempts - 1 && pollIntervalMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+        await abortCtx.sleep(pollIntervalMs);
       }
     }
 
@@ -385,6 +479,354 @@ export async function submitAndPollTx<T = unknown>(
       `Timed out waiting for Soroban transaction ${sendResp.hash} confirmation after ${maxAttempts} attempts.`,
       sendResp,
     );
+  } catch (error) {
+    const mapped = mapStellarError(error);
+    if (hooks?.onError) {
+      invokeHookSafely(hooks.onError, {
+        network: params.network,
+        operation: 'submitAndPollTx',
+        error: mapped,
+        durationMs: Date.now() - startTime,
+        hash: submittedHash,
+      });
+    }
+    throw mapped;
+  } finally {
+    abortCtx.cleanup();
+  }
+}
+
+export type ExtendFootprintDurability = 'instance' | 'persistent' | 'code';
+
+export interface ExtendFootprintEntry {
+  contractId: string;
+  durability: ExtendFootprintDurability;
+  /** Storage key for persistent entries, or the wasm hash (bytes ScVal) for code entries. */
+  key?: xdr.ScVal;
+  /** Hex string or raw 32-byte wasm hash for `code` durability entries. */
+  wasmHash?: string | Uint8Array;
+}
+
+export interface BuildExtendFootprintTtlParams extends CommonTxParams {
+  /** Raw ledger keys whose TTL should be extended. */
+  ledgerKeys?: xdr.LedgerKey[];
+  /** Ergonomic alternative to `ledgerKeys`. */
+  entries?: ExtendFootprintEntry[];
+  /** Number of ledgers to extend the TTL to. Must be positive. */
+  extendTo: number;
+  rpcUrl?: string;
+  server?: rpc.Server;
+}
+
+function parseWasmHash(hash: string | Uint8Array): Buffer {
+  if (typeof hash === 'string') {
+    const normalized = hash.startsWith('0x') || hash.startsWith('0X') ? hash.slice(2) : hash;
+    if (!/^[0-9a-fA-F]{64}$/.test(normalized)) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'wasmHash must be a 32-byte hex string.',
+      );
+    }
+    return Buffer.from(normalized, 'hex');
+  }
+  if (hash instanceof Uint8Array && hash.length === 32) {
+    return Buffer.from(hash);
+  }
+  throw new StellarKitError(
+    StellarErrorCode.INVALID_INPUT,
+    'wasmHash must be a 32-byte Uint8Array or hex string.',
+  );
+}
+
+function entryToLedgerKey(entry: ExtendFootprintEntry): xdr.LedgerKey {
+  if (!StrKey.isValidContract(entry.contractId) && entry.durability !== 'code') {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `Invalid Soroban contract ID: ${entry.contractId}`,
+    );
+  }
+  if (entry.durability === 'instance') {
+    return xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: new Address(entry.contractId).toScAddress(),
+        key: xdr.ScVal.scvLedgerKeyContractInstance(),
+        durability: xdr.ContractDataDurability.persistent,
+      }),
+    );
+  }
+  if (entry.durability === 'persistent') {
+    if (!entry.key) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Persistent extendFootprintTtl entries require a storage key ScVal.',
+      );
+    }
+    return xdr.LedgerKey.contractData(
+      new xdr.LedgerKeyContractData({
+        contract: new Address(entry.contractId).toScAddress(),
+        key: entry.key,
+        durability: xdr.ContractDataDurability.persistent,
+      }),
+    );
+  }
+  if (entry.durability === 'code') {
+    let hash: Buffer;
+    if (entry.wasmHash !== undefined) {
+      hash = parseWasmHash(entry.wasmHash);
+    } else if (entry.key && (entry.key as { type?: string }).type === 'scvBytes') {
+      hash = Buffer.from((entry.key as unknown as { bytes: Uint8Array }).bytes);
+      if (hash.length !== 32) {
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'Contract code key ScVal must contain a 32-byte wasm hash.',
+        );
+      }
+    } else {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'Contract code entries require a wasmHash or bytes key ScVal.',
+      );
+    }
+    return xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
+  }
+  throw new StellarKitError(
+    StellarErrorCode.INVALID_INPUT,
+    `Unsupported durability: ${String(entry.durability)}`,
+  );
+}
+
+/**
+ * Builds an unsigned `extendFootprintTtl` transaction with the supplied ledger
+ * keys in its read-only footprint.
+ */
+export function buildExtendFootprintTtlTx(params: BuildExtendFootprintTtlParams): Transaction {
+  try {
+    const { source, sourceSequence, network, fee, timeout, memo, extendTo } = params;
+    if (!Number.isSafeInteger(extendTo) || extendTo <= 0 || extendTo > 0xffffffff) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'extendTo must be a positive uint32 ledger count.',
+      );
+    }
+    const hasRawKeys = Array.isArray(params.ledgerKeys) && params.ledgerKeys.length > 0;
+    const hasEntries = Array.isArray(params.entries) && params.entries.length > 0;
+    if (!hasRawKeys && !hasEntries) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'extendFootprintTtl requires at least one ledger key or entry.',
+      );
+    }
+    const ledgerKeys = hasRawKeys
+      ? (params.ledgerKeys as xdr.LedgerKey[])
+      : (params.entries as ExtendFootprintEntry[]).map(entryToLedgerKey);
+
+    const networkConfig = getNetwork(network);
+    const account = new Account(source, sourceSequence);
+    const sorobanData = new SorobanDataBuilder().setFootprint(ledgerKeys, []).build();
+    const builder = new TransactionBuilder(account, {
+      fee: fee || BASE_FEE,
+      networkPassphrase: networkConfig.networkPassphrase,
+    })
+      .addOperation(Operation.extendFootprintTtl({ extendTo }))
+      .setSorobanData(sorobanData);
+
+    if (memo) {
+      builder.addMemo(memo);
+    }
+
+    return applyPreconditions(builder, params.preconditions, timeout).build();
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export interface PrepareExtendFootprintTtlParams extends BuildExtendFootprintTtlParams {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  hooks?: StellarKitHooks;
+}
+
+/**
+ * Builds, simulates, and assembles an `extendFootprintTtl` transaction ready
+ * for wallet signing.
+ */
+export async function prepareExtendFootprintTtlTx(
+  params: PrepareExtendFootprintTtlParams,
+): Promise<Transaction> {
+  try {
+    const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
+    const unsignedTx = buildExtendFootprintTtlTx(params);
+    const sim = await simulateContractCall({
+      transaction: unsignedTx,
+      network: params.network,
+      server,
+      ...(params.signal !== undefined ? { signal: params.signal } : {}),
+      ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      ...(params.hooks !== undefined ? { hooks: params.hooks } : {}),
+    });
+
+    if (sim.status === 'restore') {
+      throw new StellarKitError(
+        StellarErrorCode.RESTORE_REQUIRED,
+        'Soroban contract data has expired and must be restored before extending TTL.',
+        sim.simulation,
+      );
+    }
+
+    return rpc.assembleTransaction(unsignedTx, sim.simulation).build();
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
+export type RestorePreamble = rpc.Api.SimulateTransactionRestoreResponse['restorePreamble'];
+
+export interface PrepareAndRestoreContractTxParams extends PrepareContractTxParams {
+  /** Callback that signs the restore transaction and returns signed XDR. */
+  onRestoreRequired?: (restoreTx: Transaction, preamble: RestorePreamble) => Promise<string>;
+  /** Wallet adapter used to sign the restore transaction when no callback is provided. */
+  adapter?: WalletAdapter;
+  /** Alias for `adapter`. */
+  walletAdapter?: WalletAdapter;
+  pollIntervalMs?: number;
+  maxPollAttempts?: number;
+}
+
+export interface PrepareAndRestoreContractTxResult {
+  preparedTx: Transaction;
+  restored: boolean;
+  restoreReceipt?: SubmitAndPollResult;
+}
+
+function resolveRestorePreamble(error: unknown): RestorePreamble | undefined {
+  if (!(error instanceof StellarKitError) || error.code !== StellarErrorCode.RESTORE_REQUIRED) {
+    return undefined;
+  }
+  const original = error.originalError as
+    | {
+        restorePreamble?: RestorePreamble;
+        simulation?: { restorePreamble?: RestorePreamble };
+      }
+    | undefined;
+  return original?.restorePreamble ?? original?.simulation?.restorePreamble;
+}
+
+function resolveSorobanData(
+  transactionData: RestorePreamble['transactionData'] | undefined,
+): xdr.SorobanTransactionData {
+  if (transactionData && typeof (transactionData as { build?: unknown }).build === 'function') {
+    return (transactionData as SorobanDataBuilder).build();
+  }
+  if (transactionData) {
+    return new SorobanDataBuilder(
+      transactionData as unknown as string | Uint8Array | xdr.SorobanTransactionData,
+    ).build();
+  }
+  return new SorobanDataBuilder().build();
+}
+
+async function loadSourceAccount(
+  server: rpc.Server,
+  source: string,
+  fallbackSequence?: string,
+): Promise<Account> {
+  const getAccount = (server as Partial<rpc.Server>).getAccount;
+  if (typeof getAccount === 'function') {
+    const account = await getAccount.call(server, source);
+    return new Account(source, account.sequenceNumber());
+  }
+  if (fallbackSequence === undefined) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      'Unable to refresh the source account sequence for restoration.',
+    );
+  }
+  return new Account(source, fallbackSequence);
+}
+
+/**
+ * Prepares a Soroban contract invocation and transparently restores archived
+ * state once when simulation reports that restoration is required.
+ */
+export async function prepareAndRestoreContractTx(
+  params: PrepareAndRestoreContractTxParams,
+): Promise<PrepareAndRestoreContractTxResult> {
+  try {
+    const server = params.server ?? createSorobanServer(params.network, params.rpcUrl);
+    try {
+      const preparedTx = await prepareContractTx({ ...params, server });
+      return { preparedTx, restored: false };
+    } catch (error) {
+      const preamble = resolveRestorePreamble(error);
+      if (!preamble) {
+        throw error;
+      }
+
+      const signRestore =
+        params.onRestoreRequired ??
+        ((params.adapter ?? params.walletAdapter)
+          ? (tx: Transaction) =>
+              (params.adapter ?? params.walletAdapter)!.signTransaction(tx, params.network)
+          : undefined);
+      if (!signRestore) {
+        throw new StellarKitError(
+          StellarErrorCode.RESTORE_REQUIRED,
+          'Restore is required but no onRestoreRequired callback or wallet adapter was provided.',
+          error,
+        );
+      }
+
+      const networkConfig = getNetwork(params.network);
+      const restoreAccount = await loadSourceAccount(server, params.source, params.sourceSequence);
+      const restoreTx = new TransactionBuilder(restoreAccount, {
+        fee: BASE_FEE,
+        networkPassphrase: networkConfig.networkPassphrase,
+      })
+        .addOperation(Operation.restoreFootprint({}))
+        .setSorobanData(resolveSorobanData(preamble.transactionData))
+        .setTimeout(params.timeout ?? 180)
+        .build();
+
+      let signedRestoreXdr: string;
+      try {
+        signedRestoreXdr = await signRestore(restoreTx, preamble);
+      } catch (signError) {
+        throw mapStellarError(signError);
+      }
+
+      const restoreReceipt = await submitAndPollTx({
+        transaction: signedRestoreXdr,
+        network: params.network,
+        server,
+        pollIntervalMs: params.pollIntervalMs ?? 1000,
+        maxAttempts: params.maxPollAttempts ?? 30,
+        ...(params.signal !== undefined ? { signal: params.signal } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      });
+
+      let refreshedSequence: string;
+      try {
+        const refreshedAccount = await loadSourceAccount(
+          server,
+          params.source,
+          restoreAccount.sequenceNumber(),
+        );
+        const refreshed = refreshedAccount.sequenceNumber();
+        refreshedSequence =
+          refreshed === restoreAccount.sequenceNumber()
+            ? (BigInt(refreshed) + 1n).toString()
+            : refreshed;
+      } catch {
+        refreshedSequence = (BigInt(restoreAccount.sequenceNumber()) + 1n).toString();
+      }
+
+      const preparedTx = await prepareContractTx({
+        ...params,
+        server,
+        sourceSequence: refreshedSequence,
+      });
+      return { preparedTx, restored: true, restoreReceipt };
+    }
   } catch (error) {
     throw mapStellarError(error);
   }

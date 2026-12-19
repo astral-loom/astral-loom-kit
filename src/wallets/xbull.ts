@@ -1,7 +1,8 @@
 import { Transaction } from '@stellar/stellar-sdk';
-import { NetworkName, getNetwork } from '../network';
+import { CustomNetworkName, getNetwork } from '../network';
 import { mapStellarError } from '../errors';
 import { WalletAdapter } from './adapters';
+import { SigningGuard, WalletAdapterOptions } from './signing-guard';
 
 export interface XBullSDK {
   connect(permissions: {
@@ -21,6 +22,11 @@ interface GlobalWithXBull {
  */
 export class XBullAdapter implements WalletAdapter {
   private connectedPublicKey: string | null = null;
+  private readonly signingGuard: SigningGuard;
+
+  constructor(options: WalletAdapterOptions = {}) {
+    this.signingGuard = new SigningGuard(options);
+  }
 
   private getSDK(): XBullSDK | undefined {
     if (typeof globalThis === 'undefined') {
@@ -66,17 +72,19 @@ export class XBullAdapter implements WalletAdapter {
     }
   }
 
-  async signTransaction(transaction: Transaction, network: NetworkName): Promise<string> {
+  async signTransaction(transaction: Transaction, network: CustomNetworkName): Promise<string> {
     try {
       const networkConfig = getNetwork(network);
-      const sdk = this.getSDK();
-      if (!sdk) {
-        throw new Error('xBull extension is not installed or not available.');
-      }
-      const signedXdr = await sdk.signXDR(transaction.toXDR(), {
-        network: networkConfig.networkPassphrase,
+      return await this.signingGuard.run(async () => {
+        const sdk = this.getSDK();
+        if (!sdk) {
+          throw new Error('xBull extension is not installed or not available.');
+        }
+        const signedXdr = await sdk.signXDR(transaction.toXDR(), {
+          network: networkConfig.networkPassphrase,
+        });
+        return signedXdr;
       });
-      return signedXdr;
     } catch (error) {
       throw mapStellarError(error);
     }
