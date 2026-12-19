@@ -28,8 +28,8 @@ export interface WalletConnectSignClient {
   }): Promise<unknown>;
   disconnect(params: { topic: string; reason: { code: number; message: string } }): Promise<void>;
   session: { getAll(): WalletConnectSession[] };
-  on(event: string, listener: (args: never) => void): unknown;
-  off(event: string, listener: (args: never) => void): unknown;
+  on(event: string, listener: (args: unknown) => void): unknown;
+  off(event: string, listener: (args: unknown) => void): unknown;
 }
 
 /** A `UniversalProvider`, which exposes its `SignClient` as `client`. */
@@ -355,14 +355,16 @@ export class WalletConnectAdapter implements WalletAdapter {
     for (const listener of [...this.disconnectListeners]) listener();
   }
 
-  private readonly handleSessionEnd = ({ topic }: { topic: string }): void => {
+  private readonly handleSessionEnd = (args: unknown): void => {
+    const { topic } = args as { topic: string };
     if (topic === this.session?.topic) this.endSession();
   };
 
-  private readonly handleSessionUpdate = (event: {
-    topic: string;
-    params: { namespaces: WalletConnectSession['namespaces'] };
-  }): void => {
+  private readonly handleSessionUpdate = (args: unknown): void => {
+    const event = args as {
+      topic: string;
+      params: { namespaces: WalletConnectSession['namespaces'] };
+    };
     const session = this.session;
     if (!session || event.topic !== session.topic) return;
     const chain = this.chains[0] as string;
