@@ -48,7 +48,7 @@ async function expectWalletAdapterConformance(adapter: WalletAdapter): Promise<v
   expect(
     Keypair.fromPublicKey(publicKey as string).verify(
       signed.hash(),
-      signed.signatures[0].signature,
+      signed.signatures[0]?.signature,
     ),
   ).toBe(true);
 
@@ -90,7 +90,7 @@ describe('MockWalletAdapter', () => {
 
       const signed = TransactionBuilder.fromXDR(result.signedXdr, Networks.TESTNET);
       expect(signed.signatures).toHaveLength(1);
-      expect(wallet.keypair.verify(signed.hash(), signed.signatures[0].signature)).toBe(true);
+      expect(wallet.keypair.verify(signed.hash(), signed.signatures[0]?.signature)).toBe(true);
       expect(wallet.callCount('signTransaction')).toBe(1);
     });
   });
@@ -141,7 +141,7 @@ describe('MockWalletAdapter', () => {
         const signedXdr = await wallet.signTransaction(tx, network);
         const signed = TransactionBuilder.fromXDR(signedXdr, passphrase);
         expect(signed.signatures).toHaveLength(1);
-        expect(keypair.verify(signed.hash(), signed.signatures[0].signature)).toBe(true);
+        expect(keypair.verify(signed.hash(), signed.signatures[0]?.signature)).toBe(true);
       }
     });
 
@@ -155,7 +155,7 @@ describe('MockWalletAdapter', () => {
           error.code === StellarErrorCode.UNKNOWN_ERROR &&
           error.message === 'Unknown network: stellarium',
       );
-      expect(wallet.calls[0].rejected).toBe(false);
+      expect(wallet.calls[0]?.rejected).toBe(false);
     });
 
     it('only supports standard transaction envelopes', async () => {
@@ -186,11 +186,11 @@ describe('MockWalletAdapter', () => {
         code: StellarErrorCode.USER_REJECTED,
         message: 'User rejected the request',
       });
-      expect(wallet.calls[0].rejected).toBe(true);
+      expect(wallet.calls[0]?.rejected).toBe(true);
 
       // One-shot rejection is consumed; the next signing call succeeds.
       await expect(wallet.signTransaction(tx, 'testnet')).resolves.toEqual(expect.any(String));
-      expect(wallet.calls[1].rejected).toBe(false);
+      expect(wallet.calls[1]?.rejected).toBe(false);
     });
 
     it('supports constructor rejection configuration with method targeting and mapping', async () => {
@@ -209,8 +209,8 @@ describe('MockWalletAdapter', () => {
       expect(wallet.connected).toBe(true);
 
       await expect(wallet.signTransaction(tx, 'testnet')).resolves.toEqual(expect.any(String));
-      expect(wallet.getCalls('connect')[0].rejected).toBe(true);
-      expect(wallet.getCalls('signTransaction')[0].rejected).toBe(false);
+      expect(wallet.getCalls('connect')[0]?.rejected).toBe(true);
+      expect(wallet.getCalls('signTransaction')[0]?.rejected).toBe(false);
     });
 
     it('maps Horizon result-code errors passed as rejection.error', async () => {
@@ -382,7 +382,7 @@ describe('MockWalletAdapter', () => {
       ]);
       expect(wallet.history).toEqual(wallet.calls);
       expect(wallet.getCalls('signTransaction')).toHaveLength(1);
-      expect(wallet.getCalls('signTransaction')[0].args).toEqual([tx, 'testnet']);
+      expect(wallet.getCalls('signTransaction')[0]?.args).toEqual([tx, 'testnet']);
       expect(wallet.callCount()).toBe(5);
       expect(wallet.callCount('signTransaction')).toBe(1);
       expect(wallet.wasCalled('disconnect')).toBe(true);
