@@ -47,11 +47,11 @@ function applyTimeoutAndMemo(
 }
 
 export interface TransactionPreconditionsInput {
-  ledgerBounds?: { minLedger: number; maxLedger: number };
-  minAccountSequence?: string;
-  minAccountSequenceAge?: number | bigint;
-  minAccountSequenceLedgerGap?: number;
-  extraSigners?: string[];
+  ledgerBounds?: { minLedger: number; maxLedger: number } | undefined;
+  minAccountSequence?: string | undefined;
+  minAccountSequenceAge?: number | bigint | undefined;
+  minAccountSequenceLedgerGap?: number | undefined;
+  extraSigners?: string[] | undefined;
 }
 
 /** Apply CAP-21 constraints while preserving the existing 180-second timeout default. */
@@ -131,7 +131,7 @@ export interface CommonTxParams {
   /** Optional Stellar transaction memo. */
   memo?: Memo;
   /** Optional CAP-21 transaction preconditions. */
-  preconditions?: TransactionPreconditionsInput;
+  preconditions?: TransactionPreconditionsInput | undefined;
 }
 
 export interface BuildPaymentParams extends CommonTxParams {
@@ -211,7 +211,7 @@ export function buildCreateAccount(params: BuildCreateAccountParams): Transactio
 export interface BuildTrustlineParams extends CommonTxParams {
   assetCode: string;
   assetIssuer: string;
-  limit?: string;
+  limit?: string | undefined;
 }
 
 export function buildTrustline(params: BuildTrustlineParams): Transaction {
