@@ -229,7 +229,7 @@ export function buildTrustline(params: BuildTrustlineParams): Transaction {
     }).addOperation(
       Operation.changeTrust({
         asset,
-        limit,
+        ...(limit !== undefined ? { limit } : {}),
       }),
     );
 
