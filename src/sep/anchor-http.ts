@@ -373,7 +373,7 @@ export async function anchorRequest<T>(baseUrl: string, options: AnchorRequestOp
     }
     throw new StellarKitError(mapped.code, message, mapped.originalError, {
       isRetryable: mapped.isRetryable,
-      ...(mapped.retryAfterMs !== undefined ? { retryAfterMs: mapped.retryAfterMs } : {}),
+      retryAfterMs: mapped.retryAfterMs,
       suggestedAction: mapped.suggestedAction,
     });
   }
