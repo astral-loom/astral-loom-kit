@@ -6,3 +6,4 @@ export * from './watcher';
 export * from './keypair';
 export * from './walletconnect';
 export * from './manager';
+export * from './session';

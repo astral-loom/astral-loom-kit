@@ -19,7 +19,7 @@
 
 ### 🏗️ Modules
 
-1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`).
+1. **Wallets (`src/wallets/`):** Unified `WalletAdapter` interface with adapters for **Freighter**, **Albedo**, and **xBull** (`FreighterAdapter`, `AlbedoAdapter`, `XBullAdapter`). `WalletConnectAdapter` (mobile wallets) and `KeypairAdapter` (server-side signing) implement the same interface, and `WalletManager` with `WalletSessionStore` handles discovery, switching and auto-reconnect.
 2. **Soroban Smart Contracts (`src/soroban/`):** End-to-end Soroban RPC workflow — typed `jsToScVal` / `scValToJs`, `buildInvokeContractTx`, `simulateContractCall`, `readContract`, `prepareContractTx` (simulate + assemble footprint/fees), and `submitAndPollTx`.
 3. **Transactions (`src/transactions/`):** Safe builders for `buildPayment`, `buildCreateAccount`, `buildTrustline`, `buildBatchPayment`, `buildPathPayment`, and `buildAndSignTransaction` with configurable timeouts (180s default) and memos.
 4. **Networks (`src/network/`):** Presets for `mainnet`, `testnet`, and `futurenet` with custom URL overrides, `switchNetwork` (Horizon), `createSorobanServer` (Soroban RPC), and `fundTestnetAccount` (Friendbot).

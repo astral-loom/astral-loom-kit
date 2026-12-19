@@ -2,6 +2,7 @@ import { Transaction } from '@stellar/stellar-sdk';
 import { CustomNetworkName } from '../network';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 import { WalletAdapter } from './adapters';
+import type { WalletSessionStore } from './session';
 import type { WatchableWalletAdapter } from './watcher';
 
 /** A wallet registered with {@link WalletManager}. */
@@ -22,6 +23,14 @@ export type WalletManagerEvent =
 
 /** Listener registered with {@link WalletManager.subscribe}. */
 export type WalletManagerListener = (event: WalletManagerEvent) => void;
+
+/** Options for {@link WalletManager}. */
+export interface WalletManagerOptions {
+  /** Persists the active wallet so `autoReconnect()` can restore it. */
+  sessionStore?: WalletSessionStore;
+  /** Network recorded in the session. Defaults to testnet. */
+  network?: CustomNetworkName;
+}
 
 interface ActiveWallet {
   entry: WalletRegistryEntry;
@@ -61,12 +70,17 @@ export class WalletManager {
   private pending: { id: string; promise: Promise<string> } | null = null;
   private targetId: string | null = null;
   private generation = 0;
+  private readonly sessionStore: WalletSessionStore | undefined;
+  private readonly network: CustomNetworkName;
 
   /**
    * @param wallets - Registry of wallets with unique ids.
+   * @param options - Optional session persistence.
    * @throws StellarKitError with `INVALID_INPUT` on an empty or duplicate id.
    */
-  constructor(wallets: WalletRegistryEntry[]) {
+  constructor(wallets: WalletRegistryEntry[], options: WalletManagerOptions = {}) {
+    this.sessionStore = options.sessionStore;
+    this.network = options.network ?? 'testnet';
     for (const entry of wallets) {
       if (!entry.id || this.wallets.has(entry.id)) {
         throw new StellarKitError(
@@ -132,7 +146,47 @@ export class WalletManager {
     this.generation += 1;
     this.targetId = null;
     this.pending = null;
+    this.sessionStore?.clear();
     await this.release();
+  }
+
+  /**
+   * Restores the stored session without prompting: it calls the adapter's
+   * `isConnected()` and `getPublicKey()`, never `connect()`. Records that are
+   * expired, corrupted, for an unknown wallet, another network or another
+   * account are cleared. A wallet that is merely not ready keeps its record.
+   *
+   * @returns The restored public key, or `null` when nothing was restored.
+   */
+  async autoReconnect(): Promise<string | null> {
+    if (this.active) return this.active.publicKey;
+    if (this.pending) return null;
+    const session = this.sessionStore?.load();
+    if (!session) return null;
+    const entry = this.wallets.get(session.walletId);
+    if (!entry || session.network !== this.network) {
+      this.sessionStore?.clear();
+      return null;
+    }
+
+    const generation = this.generation;
+    try {
+      await this.releasing;
+      if (!(await entry.adapter.isConnected())) return null;
+      const publicKey = await entry.adapter.getPublicKey();
+      // An explicit connect() or disconnect() in the meantime takes precedence.
+      if (generation !== this.generation || !publicKey) return null;
+      if (publicKey !== session.publicKey) {
+        this.sessionStore?.clear();
+        return null;
+      }
+      // Not persisted again, so that reloading does not extend the TTL.
+      if (!this.active) this.adopt(entry, publicKey, false);
+      return publicKey;
+    } catch (error) {
+      this.fail(entry.id, error);
+      return null;
+    }
   }
 
   /** The active wallet, or `null` when none is connected. */
@@ -212,9 +266,20 @@ export class WalletManager {
     return publicKey;
   }
 
-  private adopt(entry: WalletRegistryEntry, publicKey: string): void {
+  private persist(walletId: string, publicKey: string): void {
+    try {
+      this.sessionStore?.save({ walletId, publicKey, network: this.network });
+    } catch (error) {
+      // An unstorable key must not fail a connection that already succeeded.
+      this.sessionStore?.clear();
+      this.fail(walletId, error);
+    }
+  }
+
+  private adopt(entry: WalletRegistryEntry, publicKey: string, persist = true): void {
     if (this.active?.entry.id === entry.id) {
       this.setPublicKey(this.active, publicKey);
+      if (persist) this.persist(entry.id, publicKey);
       return;
     }
     const active: ActiveWallet = { entry, publicKey, unbind: [] };
@@ -227,18 +292,21 @@ export class WalletManager {
     const dropped = adapter.onDisconnect?.(() => {
       if (this.active !== active) return;
       this.detach();
+      this.sessionStore?.clear();
       this.emit({ type: 'disconnect', walletId: entry.id });
     });
     for (const handle of [account, dropped]) {
       if (typeof handle === 'function') active.unbind.push(handle);
       else if (handle) active.unbind.push(() => handle.unsubscribe());
     }
+    if (persist) this.persist(entry.id, publicKey);
     this.emit({ type: 'connect', walletId: entry.id, publicKey });
   }
 
   private setPublicKey(active: ActiveWallet, publicKey: string): void {
     if (active.publicKey === publicKey) return;
     active.publicKey = publicKey;
+    this.persist(active.entry.id, publicKey);
     this.emit({ type: 'accountChanged', walletId: active.entry.id, publicKey });
   }
 
@@ -258,6 +326,7 @@ export class WalletManager {
     const active = this.active;
     if (!active) return this.releasing;
     this.detach();
+    this.sessionStore?.clear();
     this.releasing = this.releasing
       .then(() => this.disconnectAdapter(active.entry))
       .then(() => this.emit({ type: 'disconnect', walletId: active.entry.id }));
