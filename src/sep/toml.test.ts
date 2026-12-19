@@ -69,7 +69,7 @@ describe('SEP-0001 stellar.toml resolver', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(fetchFn).toHaveBeenCalledWith(
       'https://anchor.example.com/.well-known/stellar.toml',
-      undefined,
+      { signal: null },
     );
     expect(toml.VERSION).toBe('2.2.0');
     expect(toml.FEDERATION_SERVER).toBe('https://anchor.example.com/federation');
