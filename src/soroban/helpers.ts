@@ -3,6 +3,7 @@ import {
   Address,
   BASE_FEE,
   Contract,
+  Keypair,
   Operation,
   SorobanDataBuilder,
   StrKey,
@@ -23,10 +24,11 @@ import {
 import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
+import { DEFAULT_MAX_NESTING_DEPTH, guardNestingDepth, safeAssignKey } from '../security/sanitize';
 import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
 import type { WalletAdapter } from '../wallets/adapters';
 
-export type ScValTypeHint =
+export type ScalarScValTypeHint =
   | 'address'
   | 'symbol'
   | 'string'
@@ -41,6 +43,323 @@ export type ScValTypeHint =
   | 'u256'
   | 'i256'
   | 'void';
+
+export interface VecScValTypeHint {
+  type: 'vec';
+  elementType?: ScValTypeHint | undefined;
+}
+
+export interface MapScValTypeHint {
+  type: 'map';
+  keyType?: ScValTypeHint | undefined;
+  valueType?: ScValTypeHint | undefined;
+}
+
+export interface OptionScValTypeHint {
+  type: 'option';
+  innerType?: ScValTypeHint | undefined;
+}
+
+export interface BytesNScValTypeHint {
+  type: 'bytesN';
+  length: number;
+}
+
+export interface StructFieldTypeHint {
+  name: string;
+  type: ScValTypeHint;
+}
+
+export interface StructScValTypeHint {
+  type: 'struct';
+  fields: Record<string, ScValTypeHint> | readonly StructFieldTypeHint[];
+}
+
+export type ScValTypeHint =
+  | ScalarScValTypeHint
+  | VecScValTypeHint
+  | MapScValTypeHint
+  | OptionScValTypeHint
+  | BytesNScValTypeHint
+  | StructScValTypeHint;
+
+export interface ScValToJsOptions {
+  /** Decode all integer types wider than 32 bits as decimal strings. */
+  bigIntAsString?: boolean | undefined;
+  /** Decode ScBytes values as lowercase hex strings. */
+  bytesAsHex?: boolean | undefined;
+  /** Maximum permitted composite nesting depth. Defaults to 32. */
+  maxDepth?: number | undefined;
+}
+
+const INTEGER_HINT_RANGES: Record<
+  'u32' | 'i32' | 'u64' | 'i64' | 'u128' | 'i128' | 'u256' | 'i256',
+  readonly [bigint, bigint]
+> = {
+  u32: [0n, (1n << 32n) - 1n],
+  i32: [-(1n << 31n), (1n << 31n) - 1n],
+  u64: [0n, (1n << 64n) - 1n],
+  i64: [-(1n << 63n), (1n << 63n) - 1n],
+  u128: [0n, (1n << 128n) - 1n],
+  i128: [-(1n << 127n), (1n << 127n) - 1n],
+  u256: [0n, (1n << 256n) - 1n],
+  i256: [-(1n << 255n), (1n << 255n) - 1n],
+};
+
+function validateIntegerHint(val: unknown, hint: keyof typeof INTEGER_HINT_RANGES): bigint {
+  let value: bigint;
+  if (typeof val === 'bigint') {
+    value = val;
+  } else if (typeof val === 'number') {
+    if (!Number.isFinite(val) || !Number.isInteger(val) || !Number.isSafeInteger(val)) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        `Invalid integer value for ${hint}: ${String(val)}`,
+      );
+    }
+    value = BigInt(val);
+  } else if (typeof val === 'string') {
+    const normalized = val.trim();
+    if (!/^[+-]?\d+$/.test(normalized)) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        `Invalid integer string for ${hint}: ${val}`,
+      );
+    }
+    value = BigInt(normalized);
+  } else {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `Invalid integer value for ${hint}: ${String(val)}`,
+    );
+  }
+  const [min, max] = INTEGER_HINT_RANGES[hint];
+  if (value < min || value > max) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `Value ${value.toString()} is out of range for ${hint}.`,
+    );
+  }
+  return value;
+}
+
+function bytesNToUint8Array(val: unknown, length: number): Uint8Array {
+  if (!Number.isInteger(length) || length < 0) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      'bytesN length must be a non-negative integer.',
+    );
+  }
+  let bytes: Uint8Array;
+  if (val instanceof Uint8Array) {
+    bytes = Uint8Array.from(val);
+  } else if (val instanceof ArrayBuffer) {
+    bytes = new Uint8Array(val.slice(0));
+  } else if (typeof val === 'string') {
+    const normalized = val.startsWith('0x') || val.startsWith('0X') ? val.slice(2) : val;
+    if (!/^[0-9a-fA-F]*$/.test(normalized) || normalized.length % 2 !== 0) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'bytesN string value must be a valid even-length hex string.',
+      );
+    }
+    bytes = Uint8Array.from(Buffer.from(normalized, 'hex'));
+  } else {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      'bytesN value must be a Uint8Array, ArrayBuffer, or hex string.',
+    );
+  }
+  if (bytes.length !== length) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `bytesN(${length}) requires exactly ${length} bytes, received ${bytes.length}.`,
+    );
+  }
+  return bytes;
+}
+
+function encodeScVal(val: unknown, hint: ScValTypeHint | undefined, depth = 0): xdr.ScVal {
+  if (depth > DEFAULT_MAX_NESTING_DEPTH) {
+    throw new StellarKitError(
+      StellarErrorCode.INVALID_INPUT,
+      `ScVal descriptor exceeds maximum nesting depth of ${DEFAULT_MAX_NESTING_DEPTH}.`,
+    );
+  }
+  if (hint === undefined) {
+    return nativeToScVal(val);
+  }
+  if (typeof hint === 'string') {
+    if (hint === 'address') {
+      if (typeof val !== 'string') {
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'Address ScVal requires a Stellar G... or C... string.',
+        );
+      }
+      return new Address(val).toScVal();
+    }
+    if (hint === 'void') {
+      return xdr.ScVal.scvVoid();
+    }
+    if (hint in INTEGER_HINT_RANGES) {
+      const integerHint = hint as keyof typeof INTEGER_HINT_RANGES;
+      const integer = validateIntegerHint(val, integerHint);
+      if (integerHint === 'u32') return xdr.ScVal.scvU32(Number(integer));
+      if (integerHint === 'i32') return xdr.ScVal.scvI32(Number(integer));
+      return nativeToScVal(integer, { type: integerHint });
+    }
+    if (hint !== 'symbol' && hint !== 'string' && hint !== 'bool' && hint !== 'bytes') {
+      throw new StellarKitError(StellarErrorCode.INVALID_INPUT, `Unknown ScVal type hint: ${hint}`);
+    }
+    return nativeToScVal(val, { type: hint });
+  }
+
+  switch (hint.type) {
+    case 'vec': {
+      if (!Array.isArray(val)) {
+        throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'vec ScVal requires an array.');
+      }
+      return xdr.ScVal.scvVec(val.map((item) => encodeScVal(item, hint.elementType, depth + 1)));
+    }
+    case 'map': {
+      let entries: Array<[unknown, unknown]>;
+      if (val instanceof Map) {
+        entries = Array.from(val.entries());
+      } else if (
+        Array.isArray(val) &&
+        val.every((entry) => Array.isArray(entry) && entry.length === 2)
+      ) {
+        entries = val as Array<[unknown, unknown]>;
+      } else if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+        entries = Object.entries(val as Record<string, unknown>);
+      } else {
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'map ScVal requires a Map, array of pairs, or object.',
+        );
+      }
+      return xdr.ScVal.scvMap(
+        entries.map(
+          ([key, value]) =>
+            new xdr.ScMapEntry({
+              key: encodeScVal(key, hint.keyType, depth + 1),
+              val: encodeScVal(value, hint.valueType, depth + 1),
+            }),
+        ),
+      );
+    }
+    case 'option': {
+      if (val === null || val === undefined) {
+        return xdr.ScVal.scvVoid();
+      }
+      return encodeScVal(val, hint.innerType, depth + 1);
+    }
+    case 'bytesN': {
+      return xdr.ScVal.scvBytes(bytesNToUint8Array(val, hint.length));
+    }
+    case 'struct': {
+      if (typeof val !== 'object' || val === null || Array.isArray(val)) {
+        throw new StellarKitError(
+          StellarErrorCode.INVALID_INPUT,
+          'struct ScVal requires an object value.',
+        );
+      }
+      const record = val as Record<string, unknown>;
+      const fields: Array<[string, ScValTypeHint]> = Array.isArray(hint.fields)
+        ? hint.fields.map((field) => [field.name, field.type])
+        : Object.entries(hint.fields);
+      return xdr.ScVal.scvMap(
+        fields.map(([name, fieldHint]) => {
+          const isPresent = Object.prototype.hasOwnProperty.call(record, name);
+          if (!isPresent && (typeof fieldHint !== 'object' || fieldHint.type !== 'option')) {
+            throw new StellarKitError(
+              StellarErrorCode.INVALID_INPUT,
+              `Missing required struct field "${name}".`,
+            );
+          }
+          return new xdr.ScMapEntry({
+            key: xdr.ScVal.scvSymbol(name),
+            val: encodeScVal(record[name], fieldHint, depth + 1),
+          });
+        }),
+      );
+    }
+    default: {
+      const unknownHint = hint as { type?: unknown };
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        `Unknown ScVal type hint: ${String(unknownHint.type)}`,
+      );
+    }
+  }
+}
+
+function getScValVecItems(val: xdr.ScVal): xdr.ScVal[] {
+  const raw = val as unknown as { value?: unknown; vec?: () => xdr.ScVal[] | null };
+  if (Array.isArray(raw.value)) return raw.value as xdr.ScVal[];
+  if (typeof raw.vec === 'function') return raw.vec() ?? [];
+  return [];
+}
+
+function getScValMapEntries(val: xdr.ScVal): xdr.ScMapEntry[] {
+  const raw = val as unknown as { value?: unknown; map?: () => xdr.ScMapEntry[] | null };
+  if (Array.isArray(raw.value)) return raw.value as xdr.ScMapEntry[];
+  if (typeof raw.map === 'function') return raw.map() ?? [];
+  return [];
+}
+
+function getMapEntryKey(entry: xdr.ScMapEntry): xdr.ScVal {
+  const raw = entry as unknown as { key?: unknown; keyFn?: () => xdr.ScVal };
+  return typeof raw.key === 'function' ? raw.key() : (raw.key as xdr.ScVal);
+}
+
+function getMapEntryVal(entry: xdr.ScMapEntry): xdr.ScVal {
+  const raw = entry as unknown as { val?: unknown; valFn?: () => xdr.ScVal };
+  return typeof raw.val === 'function' ? raw.val() : (raw.val as xdr.ScVal);
+}
+
+function decodeScVal(val: xdr.ScVal, options: ScValToJsOptions, depth: number): unknown {
+  if (!val || typeof val !== 'object' || typeof val.type !== 'string') {
+    throw new StellarKitError(StellarErrorCode.TRANSACTION_MALFORMED, 'Invalid ScVal.');
+  }
+  if (val.type === 'scvVec') {
+    guardNestingDepth(depth + 1, options.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH, 'ScVal');
+    return getScValVecItems(val).map((item) => decodeScVal(item, options, depth + 1));
+  }
+  if (val.type === 'scvMap') {
+    guardNestingDepth(depth + 1, options.maxDepth ?? DEFAULT_MAX_NESTING_DEPTH, 'ScVal');
+    const result: Record<string, unknown> = {};
+    for (const entry of getScValMapEntries(val)) {
+      const key = decodeScVal(getMapEntryKey(entry), options, depth + 1);
+      const value = decodeScVal(getMapEntryVal(entry), options, depth + 1);
+      safeAssignKey(result, String(key), value);
+    }
+    return result;
+  }
+  if (val.type === 'scvBytes') {
+    const raw = val as unknown as {
+      value?: { value?: Uint8Array } | Uint8Array;
+      bytes?: () => Uint8Array;
+    };
+    let bytes: Uint8Array;
+    if (raw.value instanceof Uint8Array) {
+      bytes = raw.value;
+    } else if (raw.value && raw.value.value instanceof Uint8Array) {
+      bytes = raw.value.value;
+    } else if (typeof raw.bytes === 'function') {
+      bytes = raw.bytes();
+    } else {
+      bytes = scValToNative(val) as Uint8Array;
+    }
+    return options.bytesAsHex ? Buffer.from(bytes).toString('hex') : Uint8Array.from(bytes);
+  }
+  const decoded = scValToNative(val);
+  if (options.bigIntAsString && typeof decoded === 'bigint') {
+    return decoded.toString();
+  }
+  return decoded;
+}
 
 export interface InvokeContractParams extends CommonTxParams {
   contractId: string;
@@ -67,10 +386,22 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
     } = params;
 
     if (!StrKey.isValidContract(contractId)) {
-      throw new Error(`Invalid Soroban contract ID: ${contractId}`);
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        `Invalid Soroban contractId: ${contractId}`,
+      );
+    }
+    if (!StrKey.isValidEd25519PublicKey(source)) {
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        'Invalid source account: expected a valid Stellar G... public key.',
+      );
     }
     if (!method || !method.trim()) {
-      throw new Error('Contract method name must be a non-empty string.');
+      throw new StellarKitError(
+        StellarErrorCode.TRANSACTION_MALFORMED,
+        'Contract method name must be a non-empty string.',
+      );
     }
 
     const networkConfig = getNetwork(network);
@@ -94,24 +425,12 @@ export function buildInvokeContractTx(params: InvokeContractParams): Transaction
 
 /**
  * Converts a JavaScript value into a Soroban `xdr.ScVal`.
- * Pass an optional `type` hint (`'address'`, `'symbol'`, `'u32'`, `'i128'`, etc.)
- * to encode strongly-typed contract arguments.
+ * Pass an optional scalar hint (`'address'`, `'symbol'`, `'u32'`, `'i128'`, etc.)
+ * or a structured descriptor (`vec`, `map`, `option`, `bytesN`, `struct`).
  */
 export function jsToScVal(val: unknown, type?: ScValTypeHint): xdr.ScVal {
   try {
-    if (type === 'address') {
-      if (typeof val !== 'string') {
-        throw new Error('Address ScVal requires a Stellar G... or C... string.');
-      }
-      return new Address(val).toScVal();
-    }
-    if (type === 'void') {
-      return xdr.ScVal.scvVoid();
-    }
-    if (type) {
-      return nativeToScVal(val, { type });
-    }
-    return nativeToScVal(val);
+    return encodeScVal(val, type);
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -120,9 +439,9 @@ export function jsToScVal(val: unknown, type?: ScValTypeHint): xdr.ScVal {
 /**
  * Decodes a Soroban `xdr.ScVal` back into its native JavaScript representation.
  */
-export function scValToJs<T = unknown>(val: xdr.ScVal): T {
+export function scValToJs<T = unknown>(val: xdr.ScVal, options: ScValToJsOptions = {}): T {
   try {
-    return scValToNative(val) as T;
+    return decodeScVal(val, options, 0) as T;
   } catch (error) {
     throw mapStellarError(error);
   }
@@ -271,9 +590,22 @@ export interface ReadContractParams {
   hooks?: StellarKitHooks | undefined;
 }
 
+const serverCacheIds = new WeakMap<object, number>();
+let nextServerCacheId = 1;
+
+function getServerCacheId(server: rpc.Server | undefined): string {
+  if (!server) return 'default';
+  const existing = serverCacheIds.get(server);
+  if (existing !== undefined) return String(existing);
+  const id = nextServerCacheId++;
+  serverCacheIds.set(server, id);
+  return String(id);
+}
+
 function deriveReadContractCacheKey(params: ReadContractParams): string {
   const encodedArgs = (params.args ?? []).map((arg) => arg.toXDR('base64')).join(',');
-  return `readContract:${params.network}:${params.contractId}:${params.method.trim()}:[${encodedArgs}]`;
+  const source = params.source ?? SIMULATION_SOURCE_ACCOUNT;
+  return `readContract:${params.network}:${params.rpcUrl ?? ''}:${getServerCacheId(params.server)}:${source}:${params.contractId}:${params.method.trim()}:[${encodedArgs}]`;
 }
 
 /**
@@ -553,13 +885,58 @@ export async function submitAndPollTx<T = unknown>(
     const networkConfig = getNetwork(network, rpcUrl ? { rpcUrl } : undefined);
     const server = params.server ?? createSorobanServer(network, rpcUrl);
 
-    const tx =
-      typeof params.transaction === 'string'
-        ? (TransactionBuilder.fromXDR(
-            params.transaction,
-            networkConfig.networkPassphrase,
-          ) as Transaction)
-        : params.transaction;
+    let tx: Transaction;
+    if (typeof params.transaction === 'string') {
+      try {
+        tx = TransactionBuilder.fromXDR(
+          params.transaction,
+          networkConfig.networkPassphrase,
+        ) as Transaction;
+      } catch (error) {
+        throw new StellarKitError(
+          StellarErrorCode.TRANSACTION_MALFORMED,
+          'Invalid transaction XDR.',
+          error,
+        );
+      }
+    } else {
+      tx = params.transaction;
+    }
+    if (tx.networkPassphrase !== networkConfig.networkPassphrase) {
+      throw new StellarKitError(
+        StellarErrorCode.NETWORK_MISMATCH,
+        `Transaction network passphrase does not match the configured "${network}" network.`,
+      );
+    }
+    // XDR envelopes do not carry a passphrase. Verify source-signed envelopes
+    // against the target network hash so cross-network signed XDR is rejected.
+    if (
+      typeof params.transaction === 'string' &&
+      StrKey.isValidEd25519PublicKey(tx.source) &&
+      Array.isArray(tx.signatures) &&
+      tx.signatures.length > 0
+    ) {
+      const sourceKey = Keypair.fromPublicKey(tx.source);
+      const sourceHint = Buffer.from(StrKey.decodeEd25519PublicKey(tx.source)).subarray(28);
+      for (const sig of tx.signatures) {
+        const hintValue = (sig as unknown as { hint?: { value?: Uint8Array } }).hint?.value;
+        const signatureValue = (sig as unknown as { signature?: { value?: Uint8Array } }).signature
+          ?.value;
+        if (
+          hintValue &&
+          signatureValue &&
+          hintValue.length === sourceHint.length &&
+          hintValue.every((byte, index) => byte === sourceHint[index])
+        ) {
+          if (!sourceKey.verify(tx.hash(), Buffer.from(signatureValue))) {
+            throw new StellarKitError(
+              StellarErrorCode.NETWORK_MISMATCH,
+              `Signed transaction does not match the configured "${network}" network.`,
+            );
+          }
+        }
+      }
+    }
 
     const sendResp = await abortCtx.race(server.sendTransaction(tx));
     if (sendResp.status === 'ERROR') {
@@ -824,6 +1201,59 @@ export async function prepareExtendFootprintTtlTx(
 
 export type RestorePreamble = rpc.Api.SimulateTransactionRestoreResponse['restorePreamble'];
 
+export interface BuildRestoreFootprintTxParams {
+  source: string;
+  sourceSequence: string;
+  network: CustomNetworkName;
+  restorePreamble: RestorePreamble | { minResourceFee: string | number; transactionData: unknown };
+  fee?: string;
+  timeout?: number;
+}
+
+/**
+ * Builds a Soroban `restoreFootprint` transaction from a simulation restore preamble.
+ * The returned transaction includes the required Soroban data and minimum resource fee.
+ */
+export function buildRestoreFootprintTx(params: BuildRestoreFootprintTxParams): Transaction {
+  try {
+    const { source, sourceSequence, network, restorePreamble, fee, timeout } = params;
+    if (!restorePreamble) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'restorePreamble is required to build a restoreFootprint transaction.',
+      );
+    }
+
+    const networkConfig = getNetwork(network);
+    const minResourceFee = (restorePreamble as { minResourceFee?: string | number }).minResourceFee;
+    if (minResourceFee === undefined || minResourceFee === null || minResourceFee === '') {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'restorePreamble.minResourceFee is required to build a restoreFootprint transaction.',
+      );
+    }
+
+    const txData = resolveSorobanTransactionData(
+      (restorePreamble as { transactionData?: unknown }).transactionData,
+    );
+    const account = new Account(source, sourceSequence);
+    const minFee = BigInt(String(minResourceFee));
+    const requestedFee = BigInt(fee ?? BASE_FEE);
+    const finalFee = (requestedFee > minFee ? requestedFee : minFee).toString();
+
+    const builder = new TransactionBuilder(account, {
+      fee: finalFee,
+      networkPassphrase: networkConfig.networkPassphrase,
+    })
+      .setSorobanData(txData)
+      .addOperation(Operation.restoreFootprint({}));
+
+    return applyPreconditions(builder, undefined, timeout).build();
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
 export interface PrepareAndRestoreContractTxParams extends PrepareContractTxParams {
   /** Callback that signs the restore transaction and returns signed XDR. */
   onRestoreRequired?: (restoreTx: Transaction, preamble: RestorePreamble) => Promise<string>;
@@ -973,26 +1403,4 @@ export async function prepareAndRestoreContractTx(
   } catch (error) {
     throw mapStellarError(error);
   }
-}
-
-/** Phases of a Soroban mutation. */
-export type SorobanInvokePhase =
-  'idle' | 'simulating' | 'awaiting_signature' | 'submitting' | 'polling' | 'success' | 'error';
-
-export interface InvokeContractWithWalletParams extends InvokeContractParams {
-  onPhaseChange?: (phase: SorobanInvokePhase) => void;
-  signal?: AbortSignal;
-}
-
-/** Default invoker for Soroban contract calls (stub implementation). */
-export function invokeContractWithWallet<T = unknown>(
-  _params: InvokeContractWithWalletParams,
-): Promise<SubmitAndPollResult<T>> {
-  return Promise.resolve({
-    hash: '',
-    status: 'SUCCESS',
-    ledger: 0,
-    decodedResult: undefined,
-    response: {} as SubmitAndPollResult<T>['response'],
-  });
 }

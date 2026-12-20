@@ -216,7 +216,7 @@ describe('Transaction Helpers', () => {
       });
 
       expect(tx.operations).toHaveLength(1);
-      expect(tx.operations[0].type).toBe('pathPaymentStrictReceive');
+      expect(tx.operations[0]!.type).toBe('pathPaymentStrictReceive');
     });
 
     it('throws StellarKitError for unknown network', () => {

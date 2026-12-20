@@ -55,7 +55,7 @@ describe('package subpath exports', () => {
 
   it('emits ESM, CJS, and declaration artifacts on disk for every declared subpath', () => {
     for (const subpath of EXPECTED_SUBPATHS) {
-      const entry = pkg.exports![subpath];
+      const entry = pkg.exports![subpath]!;
       expect(existsSync(resolve(repoRoot, entry.import.default))).toBe(true);
       expect(existsSync(resolve(repoRoot, entry.import.types))).toBe(true);
       expect(existsSync(resolve(repoRoot, entry.require.default))).toBe(true);
@@ -65,7 +65,7 @@ describe('package subpath exports', () => {
 
   it('resolves every runtime subpath cleanly in both ESM and CommonJS', async () => {
     for (const subpath of RUNTIME_IMPORTABLE_SUBPATHS) {
-      const entry = pkg.exports![subpath];
+      const entry = pkg.exports![subpath]!;
       const esmPath = pathToFileURL(resolve(repoRoot, entry.import.default)).href;
       const cjsPath = resolve(repoRoot, entry.require.default);
 
@@ -78,7 +78,7 @@ describe('package subpath exports', () => {
   });
 
   it('preserves all key public symbols on the root barrel export', async () => {
-    const rootEntry = pkg.exports!['.'];
+    const rootEntry = pkg.exports!['.']!;
     const esmRoot = (await import(
       pathToFileURL(resolve(repoRoot, rootEntry.import.default)).href
     )) as Record<string, unknown>;

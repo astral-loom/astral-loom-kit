@@ -1,4 +1,7 @@
 export * from './helpers';
+export * from './sac';
+export * from './invoke-workflow';
+export * from './client';
 export * from './smart-account';
 export * from './indexer';
 export * from './events';

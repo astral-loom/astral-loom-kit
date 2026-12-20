@@ -39,7 +39,7 @@ describe('Soroban deployments', () => {
       });
       expect(tx).toBeInstanceOf(Transaction);
       expect(tx.networkPassphrase).toBe(Networks.TESTNET);
-      expect(tx.operations[0].type).toBe('invokeHostFunction');
+      expect(tx.operations[0]!.type).toBe('invokeHostFunction');
     });
 
     it('rejects invalid WASM buffers with StellarKitError', () => {
@@ -74,7 +74,7 @@ describe('Soroban deployments', () => {
         sourceSequence: '1',
         network: 'testnet',
       });
-      expect(plain.operations[0].type).toBe('invokeHostFunction');
+      expect(plain.operations[0]!.type).toBe('invokeHostFunction');
 
       const withArgs = buildDeployContractTx({
         deployer,
@@ -85,7 +85,7 @@ describe('Soroban deployments', () => {
         sourceSequence: '2',
         network: 'testnet',
       });
-      expect(withArgs.operations[0].type).toBe('invokeHostFunction');
+      expect(withArgs.operations[0]!.type).toBe('invokeHostFunction');
     });
 
     it('rejects invalid deployer, hash, salt, and constructor args', () => {
@@ -161,7 +161,7 @@ describe('Soroban deployments', () => {
         network: 'testnet',
         server: mockServer,
       });
-      expect(uploadTx.operations[0].type).toBe('invokeHostFunction');
+      expect(uploadTx.operations[0]!.type).toBe('invokeHostFunction');
       expect(mockServer.simulateTransaction).toHaveBeenCalledTimes(1);
 
       const deployTx = await prepareDeployContractTx({
@@ -174,7 +174,7 @@ describe('Soroban deployments', () => {
         network: 'testnet',
         server: mockServer,
       });
-      expect(deployTx.operations[0].type).toBe('invokeHostFunction');
+      expect(deployTx.operations[0]!.type).toBe('invokeHostFunction');
       expect(mockServer.simulateTransaction).toHaveBeenCalledTimes(2);
     });
 
