@@ -41,6 +41,7 @@ interface MutationState<T> {
 }
 
 const PENDING_PHASES = new Set<SorobanMutationPhase>([
+  'fetching_account',
   'simulating',
   'awaiting_signature',
   'submitting',
