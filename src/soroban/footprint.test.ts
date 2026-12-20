@@ -85,7 +85,7 @@ describe('custom footprint simulation', () => {
       expect(
         result.transactionData.resources.footprint.readOnly.map((k) => k.toXDR('hex')),
       ).toEqual([extra.toXDR('hex')]);
-      expect(result.transaction.operations[0].type).toBe('invokeHostFunction');
+      expect(result.transaction.operations[0]!.type).toBe('invokeHostFunction');
       const attached = result.transaction.toEnvelope();
       expect(attached.type).toBe('envelopeTypeTx');
       if (attached.type === 'envelopeTypeTx' && attached.value.tx.ext.type === 'sorobanData') {
@@ -134,7 +134,7 @@ describe('custom footprint simulation', () => {
         server: mockServer,
         authOverrides: [authOverride],
       });
-      expect(result.transaction.operations[0].type).toBe('invokeHostFunction');
+      expect(result.transaction.operations[0]!.type).toBe('invokeHostFunction');
     });
 
     it('maps simulation errors to StellarKitError', async () => {

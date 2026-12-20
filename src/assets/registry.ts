@@ -78,6 +78,7 @@ export class AssetRegistry {
   constructor(
     network: CustomNetworkName = 'mainnet',
     private readonly ttlMs = 300_000,
+    private readonly clock: { now: () => number } = { now: () => Date.now() },
   ) {
     this.passphrase = getNetwork(network).networkPassphrase;
     this.replace([]);
@@ -105,7 +106,7 @@ export class AssetRegistry {
       let data: unknown = source;
       if (url) {
         const cached = this.cache.get(url);
-        if (cached && cached.expires > Date.now()) return this.replace(cached.list);
+        if (cached && cached.expires > this.clock.now()) return this.replace(cached.list);
         const response = await fetch(url, { redirect: 'error' });
         if (!response.ok) throw new Error('Asset list HTTP ' + response.status);
         if (typeof response.text === 'function') {
@@ -130,7 +131,7 @@ export class AssetRegistry {
           continue;
         }
       }
-      if (url) this.cache.set(url, { expires: Date.now() + this.ttlMs, list });
+      if (url) this.cache.set(url, { expires: this.clock.now() + this.ttlMs, list });
       this.replace(list);
     } catch (error) {
       throw mapStellarError(error);

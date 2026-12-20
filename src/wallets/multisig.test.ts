@@ -84,8 +84,8 @@ describe('MultiSigCoordinator', () => {
     ) as Transaction;
     expect(Buffer.from(merged.hash()).equals(Buffer.from(tx.hash()))).toBe(true);
     expect(merged.signatures).toHaveLength(2);
-    expect(bob.verify(tx.hash(), Buffer.from(merged.signatures[0].signature.value))).toBe(true);
-    expect(alice.verify(tx.hash(), Buffer.from(merged.signatures[1].signature.value))).toBe(true);
+    expect(bob.verify(tx.hash(), Buffer.from(merged.signatures[0]!.signature.value))).toBe(true);
+    expect(alice.verify(tx.hash(), Buffer.from(merged.signatures[1]!.signature.value))).toBe(true);
   });
 
   it('deduplicates the same signer sent twice and inside one envelope', () => {

@@ -5,7 +5,7 @@ import type { WalletAdapter } from '../wallets';
 
 // Minimal deterministic React hook runtime for unit-testing hooks without installing react.
 type EffectRecord = {
-  deps?: readonly unknown[];
+  deps?: readonly unknown[] | undefined;
   cleanup?: (() => void) | void;
   effect: () => void | (() => void);
 };
@@ -82,7 +82,7 @@ vi.mock('react', () => ({
     if (!prev || hookRuntime.depsChanged(prev.deps, deps)) {
       hookRuntime.callbacks[idx] = { fn, deps };
     }
-    return hookRuntime.callbacks[idx].fn as T;
+    return hookRuntime.callbacks[idx]!.fn as T;
   },
   useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
     const idx = hookRuntime.effectIdx++;
