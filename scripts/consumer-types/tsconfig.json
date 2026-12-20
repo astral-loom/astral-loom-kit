@@ -8,7 +8,7 @@
     "exactOptionalPropertyTypes": true,
     "skipLibCheck": false,
     "noEmit": true,
-    "types": []
+    "types": ["node"]
   },
   "include": ["consumer.cts", "consumer.mts"]
 }

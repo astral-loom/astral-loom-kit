@@ -85,11 +85,11 @@ describe('signAuthEntriesForTx', () => {
 
     expect(order).toEqual(['bob', 'alice']);
     expect(signed).toHaveLength(3);
-    expect(isSigned(signed[0])).toBe(true);
+    expect(isSigned(signed[0]!)).toBe(true);
     expect(signed[1]).toBe(entries[1]);
-    expect(isSigned(signed[2])).toBe(true);
+    expect(isSigned(signed[2]!)).toBe(true);
     // Default expiration: the simulation's ledger plus the default window.
-    expect(credentialsOf(signed[0]).signatureExpirationLedger).toBe(1_000 + 100);
+    expect(credentialsOf(signed[0]!).signatureExpirationLedger).toBe(1_000 + 100);
   });
 
   it('accepts a Keypair as a signer and an explicit expiration ledger', async () => {
@@ -99,8 +99,8 @@ describe('signAuthEntriesForTx', () => {
       network: 'testnet',
       expirationLedger: 5_000,
     });
-    expect(isSigned(signed[0])).toBe(true);
-    expect(credentialsOf(signed[0]).signatureExpirationLedger).toBe(5_000);
+    expect(isSigned(signed[0]!)).toBe(true);
+    expect(credentialsOf(signed[0]!).signatureExpirationLedger).toBe(5_000);
   });
 
   it('skips an entry that already carries a signature', async () => {
@@ -200,7 +200,7 @@ describe('signAuthEntriesForTx', () => {
       network: 'mainnet',
     });
     const sig = (e: xdr.SorobanAuthorizationEntry) => credentialsOf(e).signature.toXDR('base64');
-    expect(sig(onTestnet[0])).not.toBe(sig(onMainnet[0]));
+    expect(sig(onTestnet[0]!)).not.toBe(sig(onMainnet[0]!));
     expect(Networks.TESTNET).not.toBe(Networks.PUBLIC);
   });
 });

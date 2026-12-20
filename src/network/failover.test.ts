@@ -116,10 +116,10 @@ describe('FailoverNetworkClient / FailoverSorobanClient / FailoverHorizonClient'
       }),
     ).resolves.toBe('backup');
 
-    expect(client.getEndpointHealth()[0].cooldownUntil).toBe(55_000);
+    expect(client.getEndpointHealth()[0]!.cooldownUntil).toBe(55_000);
 
     currentTime = 55_000;
-    expect(client.getEndpointHealth()[0].healthy).toBe(true);
+    expect(client.getEndpointHealth()[0]!.healthy).toBe(true);
   });
 
   it('does NOT fail over on deterministic 400 client or simulation errors', async () => {

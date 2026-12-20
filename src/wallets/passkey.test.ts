@@ -22,7 +22,7 @@ function bigIntBytes(value: bigint): Uint8Array {
 
 function derInteger(value: bigint): Uint8Array {
   let bytes = bigIntBytes(value);
-  if (bytes[0] & 0x80) bytes = new Uint8Array([0x00, ...bytes]);
+  if ((bytes[0] ?? 0) & 0x80) bytes = new Uint8Array([0x00, ...bytes]);
   return new Uint8Array([0x02, bytes.length, ...bytes]);
 }
 

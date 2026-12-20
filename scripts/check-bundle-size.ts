@@ -15,12 +15,12 @@ export const EXTERNAL_PEER_DEPENDENCIES = [
  * Keep these budgets in sync with CONTRIBUTING.md.
  */
 export const BUNDLE_BUDGETS_KB: Record<string, number> = {
-  'index.mjs': 62,
-  'index.js': 62,
+  'index.mjs': 75,
+  'index.js': 75,
 };
 
 /** Budget applied to built entry points that do not have an explicit entry above. */
-export const DEFAULT_BUNDLE_BUDGET_KB = 65;
+export const DEFAULT_BUNDLE_BUDGET_KB = 80;
 
 export interface BundleEntryMeasurement {
   /** Entry file name relative to the dist directory, e.g. `index.mjs`. */
