@@ -23,6 +23,7 @@ import {
 } from '../network';
 import { createManagedAbortContext } from '../network/abort';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
+import { decodeDiagnosticEvents, type DecodedDiagnosticEvent } from './diagnostics';
 import { invokeHookSafely, type StellarKitHooks } from '../observability/hooks';
 import { DEFAULT_MAX_NESTING_DEPTH, guardNestingDepth, safeAssignKey } from '../security/sanitize';
 import { applyPreconditions, type CommonTxParams } from '../transactions/helpers';
@@ -862,6 +863,8 @@ export interface SubmitAndPollResult<T = unknown> {
   ledger: number;
   returnValue?: xdr.ScVal | undefined;
   decodedResult?: T | undefined;
+  /** Decoded diagnostic and contract events from `response.resultMetaXdr`, when available. */
+  diagnosticEvents?: DecodedDiagnosticEvent[] | undefined;
   response: rpc.Api.GetSuccessfulTransactionResponse;
 }
 
@@ -971,12 +974,17 @@ export async function submitAndPollTx<T = unknown>(
             status: 'SUCCESS',
           });
         }
+        const resultMetaXdr: unknown = statusResp.resultMetaXdr;
+        const diagnosticEvents = resultMetaXdr
+          ? decodeDiagnosticEvents(resultMetaXdr as Parameters<typeof decodeDiagnosticEvents>[0])
+          : undefined;
         return {
           hash: sendResp.hash,
           status: 'SUCCESS',
           ledger: statusResp.ledger,
           returnValue,
           decodedResult: returnValue !== undefined ? scValToJs<T>(returnValue) : undefined,
+          ...(diagnosticEvents !== undefined ? { diagnosticEvents } : {}),
           response: statusResp,
         };
       }
