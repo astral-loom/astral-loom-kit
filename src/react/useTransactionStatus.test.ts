@@ -3,7 +3,7 @@ import { Horizon, rpc } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError } from '../errors';
 
 type EffectRecord = {
-  deps?: readonly unknown[];
+  deps?: readonly unknown[] | undefined;
   cleanup?: (() => void) | void;
   effect: () => void | (() => void);
 };

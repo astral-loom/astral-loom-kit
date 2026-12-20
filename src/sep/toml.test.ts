@@ -331,7 +331,7 @@ SINGLE_LINE_LITERAL = '''raw inline'''
     expect(fetchFn).toHaveBeenNthCalledWith(
       1,
       'https://anchor.example.com/.well-known/stellar.toml',
-      expect.objectContaining({ signal: undefined }),
+      expect.objectContaining({ signal: null }),
     );
 
     const nonNumericHeaderFetch = vi.fn<typeof fetch>().mockResolvedValue(

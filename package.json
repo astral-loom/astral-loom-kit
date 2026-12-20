@@ -27,6 +27,56 @@
         "default": "./dist/testing.js"
       }
     },
+    "./network": {
+      "import": {
+        "types": "./dist/network/index.d.mts",
+        "default": "./dist/network/index.mjs"
+      },
+      "require": {
+        "types": "./dist/network/index.d.ts",
+        "default": "./dist/network/index.js"
+      }
+    },
+    "./errors": {
+      "import": {
+        "types": "./dist/errors/index.d.mts",
+        "default": "./dist/errors/index.mjs"
+      },
+      "require": {
+        "types": "./dist/errors/index.d.ts",
+        "default": "./dist/errors/index.js"
+      }
+    },
+    "./transactions": {
+      "import": {
+        "types": "./dist/transactions/index.d.mts",
+        "default": "./dist/transactions/index.mjs"
+      },
+      "require": {
+        "types": "./dist/transactions/index.d.ts",
+        "default": "./dist/transactions/index.js"
+      }
+    },
+    "./wallets": {
+      "import": {
+        "types": "./dist/wallets/index.d.mts",
+        "default": "./dist/wallets/index.mjs"
+      },
+      "require": {
+        "types": "./dist/wallets/index.d.ts",
+        "default": "./dist/wallets/index.js"
+      }
+    },
+    "./soroban": {
+      "import": {
+        "types": "./dist/soroban/index.d.mts",
+        "default": "./dist/soroban/index.mjs"
+      },
+      "require": {
+        "types": "./dist/soroban/index.d.ts",
+        "default": "./dist/soroban/index.js"
+      }
+    },
     "./react": {
       "import": {
         "types": "./dist/react/index.d.mts",
@@ -76,11 +126,15 @@
   },
   "peerDependencies": {
     "@albedo-link/intent": ">=0.13.0",
+    "@lobstrco/signer-extension-api": ">=1.0.0",
     "@stellar/freighter-api": ">=6.0.0",
     "@stellar/stellar-sdk": ">=17.0.0"
   },
   "peerDependenciesMeta": {
     "@albedo-link/intent": {
+      "optional": true
+    },
+    "@lobstrco/signer-extension-api": {
       "optional": true
     },
     "@stellar/freighter-api": {
@@ -95,12 +149,17 @@
     "@eslint/js": "^10.0.1",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.4.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
     "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.3.7",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.9.1",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.9.10",
     "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "tsup": "^8.5.1",
     "typedoc": "^0.28.20",
     "typedoc-plugin-markdown": "^4.14.1",

@@ -24,7 +24,7 @@ describe('buildPathPaymentStrictSend', () => {
     });
     expect(nativeToIssued).toBeInstanceOf(Transaction);
     expect(nativeToIssued.networkPassphrase).toBe(Networks.TESTNET);
-    expect(nativeToIssued.operations[0].type).toBe('pathPaymentStrictSend');
+    expect(nativeToIssued.operations[0]!.type).toBe('pathPaymentStrictSend');
 
     const issuedToNative = buildPathPaymentStrictSend({
       source,
@@ -37,7 +37,7 @@ describe('buildPathPaymentStrictSend', () => {
       destMin: '5',
       network: 'mainnet',
     });
-    expect(issuedToNative.operations[0].type).toBe('pathPaymentStrictSend');
+    expect(issuedToNative.operations[0]!.type).toBe('pathPaymentStrictSend');
 
     const issuedToIssued = buildPathPaymentStrictSend({
       source,
@@ -52,7 +52,7 @@ describe('buildPathPaymentStrictSend', () => {
       path: [usdc, eurc],
       network: 'futurenet',
     });
-    expect(issuedToIssued.operations[0].type).toBe('pathPaymentStrictSend');
+    expect(issuedToIssued.operations[0]!.type).toBe('pathPaymentStrictSend');
   });
 
   it('rejects zero/negative amounts and missing issuers', () => {

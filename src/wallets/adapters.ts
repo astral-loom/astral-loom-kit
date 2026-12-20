@@ -197,17 +197,19 @@ export class FreighterAdapter implements WalletAdapter {
   }
 
   async getNetwork(): Promise<string | null> {
+    let response: { network?: string; networkPassphrase?: string; error?: unknown };
     try {
       const freighter = await this.getFreighter();
       const getNetwork = freighter.getNetwork ?? freighter.getNetworkDetails;
       if (typeof getNetwork !== 'function') return null;
-      const response = await getNetwork.call(freighter);
-      if (response.error) {
-        throw new Error(extractFreighterError(response.error));
-      }
-      return response.networkPassphrase || response.network || null;
-    } catch (error) {
-      throw mapStellarError(error);
+      response = (await getNetwork.call(freighter)) as typeof response;
+    } catch {
+      return null;
     }
+    if (response.error) {
+      if (typeof response.error === 'string') return null;
+      throw mapStellarError(new Error(extractFreighterError(response.error as FreighterError)));
+    }
+    return response.networkPassphrase || response.network || null;
   }
 }

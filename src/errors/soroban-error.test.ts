@@ -163,7 +163,7 @@ describe('parseSorobanContractError', () => {
         { switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }) },
         {
           switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }),
-          udtErrorEnumV0: () => ({ cases: undefined }),
+          udtErrorEnumV0: () => ({}),
         },
         {
           switch: () => ({ name: 'scSpecEntryUdtErrorEnumV0' }),
