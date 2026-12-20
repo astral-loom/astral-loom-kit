@@ -1,4 +1,5 @@
 import type { Horizon } from '@stellar/stellar-sdk';
+import { systemClock, type Clock } from '../utils/clock';
 import { getNetwork, switchNetwork, type NetworkName } from '../network/config';
 import { mapStellarError, StellarErrorCode, StellarKitError } from '../errors';
 
@@ -11,6 +12,7 @@ export interface SafeTimeboundsOptions {
   /** Local-clock fallback is disabled unless explicitly requested. */
   allowLocalFallback?: boolean;
   now?: () => number;
+  clock?: Clock;
 }
 export interface SafeTimebounds {
   minTime: number;
@@ -35,7 +37,7 @@ export async function computeSafeTimebounds(
         StellarErrorCode.INVALID_INPUT,
         'ttlSeconds must be positive and minTimeOffsetSeconds must be an integer smaller than the TTL.',
       );
-    const now = options.now ?? Date.now;
+    const clock = options.now ? { now: options.now } : (options.clock ?? systemClock);
     let referenceTime: number,
       ledgerClosedAt: string | undefined,
       fallbackReason: string | undefined;
@@ -62,10 +64,10 @@ export async function computeSafeTimebounds(
     } catch (error) {
       if (options.allowLocalFallback !== true) throw mapStellarError(error);
       source = 'local';
-      referenceTime = Math.floor(now() / 1000);
+      referenceTime = Math.floor(clock.now() / 1000);
       fallbackReason = mapStellarError(error).message;
     }
-    const localTime = Math.floor(now() / 1000);
+    const localTime = Math.floor(clock.now() / 1000);
     const minTime = referenceTime + offset,
       maxTime = referenceTime + ttl;
     if (

@@ -17,6 +17,11 @@ import {
   type AmmPrice,
 } from './amm';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const source = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(10)).publicKey();
 const issuer = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(11)).publicKey();
 const native = Asset.native();
@@ -42,7 +47,7 @@ const withdraw = {
 function firstOp(tx: ReturnType<typeof buildLiquidityPoolDeposit>) {
   const e = xdr.TransactionEnvelope.fromXdr(tx.toXDR(), 'base64');
   if (e.type !== 'envelopeTypeTx') throw new Error('expected v1 envelope');
-  return e.v1.tx.operations[0].toXdr('hex');
+  return getTestItem(e.v1.tx.operations, 0).toXdr('hex');
 }
 
 describe('AMM builders', () => {

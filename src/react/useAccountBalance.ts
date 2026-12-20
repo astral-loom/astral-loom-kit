@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StrKey } from '@stellar/stellar-sdk';
 import { StellarKitError, mapStellarError } from '../errors';
+import { systemClock, type Clock } from '../utils/clock';
 import {
   AccountBalanceSummary,
   CustomNetworkName,
@@ -21,6 +22,8 @@ export interface UseAccountBalanceOptions {
   enabled?: boolean;
   /** Optional cache TTL in milliseconds for instant hydration across re-mounts. Defaults to `0` (disabled). */
   cacheTtlMs?: number;
+  /** Optional clock for deterministic cache expiry. Defaults to the system clock. */
+  clock?: Clock;
   /** Optional custom fetcher implementation (defaults to `fetchAccountBalanceSummary`). */
   fetcher?: (params: FetchAccountBalanceSummaryParams) => Promise<AccountBalanceSummary>;
 }
@@ -63,6 +66,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
     refreshIntervalMs,
     enabled = true,
     cacheTtlMs = 0,
+    clock = systemClock,
     fetcher = fetchAccountBalanceSummary,
   } = options;
 
@@ -74,7 +78,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
       return null;
     }
     const cached = accountBalanceCache.get(buildCacheKey(publicKey, network, horizonUrl));
-    if (cached && Date.now() - cached.timestamp <= cacheTtlMs) {
+    if (cached && clock.now() - cached.timestamp <= cacheTtlMs) {
       return cached.data;
     }
     return null;
@@ -102,7 +106,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
       const cacheKey = buildCacheKey(publicKey, network, horizonUrl);
       if (!bypassCache && cacheTtlMs > 0) {
         const cached = accountBalanceCache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp <= cacheTtlMs) {
+        if (cached && clock.now() - cached.timestamp <= cacheTtlMs) {
           setData(cached.data);
           setError(null);
           setLoading(false);
@@ -132,7 +136,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
         }
 
         if (cacheTtlMs > 0) {
-          accountBalanceCache.set(cacheKey, { data: summary, timestamp: Date.now() });
+          accountBalanceCache.set(cacheKey, { data: summary, timestamp: clock.now() });
         }
         setData(summary);
         setError(null);
@@ -145,7 +149,7 @@ export function useAccountBalance(options: UseAccountBalanceOptions = {}): UseAc
         setLoading(false);
       }
     },
-    [shouldFetch, publicKey, network, horizonUrl, cacheTtlMs],
+    [shouldFetch, publicKey, network, horizonUrl, cacheTtlMs, clock],
   );
 
   useEffect(() => {

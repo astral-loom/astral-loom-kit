@@ -81,6 +81,28 @@ describe('AlbedoAdapter', () => {
     });
   });
 
+  it('maps mainnet and futurenet to Albedo network identifiers', async () => {
+    mockTx.mockResolvedValue({ signed_envelope_xdr: 'signed' });
+    const tx = buildTransaction();
+
+    await adapter.signTransaction(tx, 'mainnet');
+    expect(mockTx).toHaveBeenLastCalledWith({ xdr: tx.toXDR(), network: 'public' });
+
+    await adapter.signTransaction(tx, 'futurenet');
+    expect(mockTx).toHaveBeenLastCalledWith({
+      xdr: tx.toXDR(),
+      network: Networks.FUTURENET,
+    });
+  });
+
+  it('maps connection rejections to StellarKitError', async () => {
+    mockPublicKey.mockRejectedValueOnce(new Error('User rejected the request'));
+
+    await expect(adapter.connect()).rejects.toMatchObject({
+      code: StellarErrorCode.USER_REJECTED,
+    });
+  });
+
   it('times out a hanging signing request and releases the guard afterwards', async () => {
     vi.useFakeTimers();
     const tx = buildTransaction();

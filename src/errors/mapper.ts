@@ -18,6 +18,8 @@ export enum StellarErrorCode {
   SIMULATION_FAILED = 'SIMULATION_FAILED',
   RESOURCE_EXHAUSTED = 'RESOURCE_EXHAUSTED',
   RESTORE_REQUIRED = 'RESTORE_REQUIRED',
+  VALIDATION_ERROR = 'VALIDATION_ERROR',
+  HTTP_ERROR = 'HTTP_ERROR',
   TRANSACTION_TOO_LARGE = 'TRANSACTION_TOO_LARGE',
   FOOTPRINT_LIMIT_EXCEEDED = 'FOOTPRINT_LIMIT_EXCEEDED',
   SIGNING_TIMEOUT = 'SIGNING_TIMEOUT',
@@ -48,6 +50,8 @@ export enum StellarErrorCode {
   // Transaction-level precondition codes
   TX_TOO_EARLY = 'TX_TOO_EARLY',
   BAD_MIN_SEQ_AGE_OR_GAP = 'BAD_MIN_SEQ_AGE_OR_GAP',
+  // Wallet configuration
+  NETWORK_MISMATCH = 'NETWORK_MISMATCH',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
 
@@ -56,12 +60,31 @@ export interface HorizonResultCodes {
   operations?: string[];
 }
 
+/** Typed details extracted from a SEP anchor HTTP error response. */
+export interface AnchorErrorMetadata {
+  /** Anchor error code such as `transaction_info_needed` or `customer_info_needed`. */
+  code: string;
+  /** Optional SEP-12 customer type, for example for `customer_info_needed`. */
+  type?: string;
+  /** Optional KYC status, for example `pending` or `denied`. */
+  status?: string;
+  /** Missing or required fields returned by the anchor. */
+  fields?: string[] | Record<string, unknown>;
+  /** Optional link with more information for the customer. */
+  moreInfoUrl?: string;
+  /** Optional estimated seconds until a status change. */
+  eta?: number;
+  /** Optional human-readable message from the anchor. */
+  message?: string;
+}
+
 export interface StellarKitErrorMeta {
   isRetryable?: boolean;
   resultCodes?: HorizonResultCodes;
-  retryAfterMs?: number;
+  retryAfterMs?: number | undefined;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
+  anchorError?: AnchorErrorMetadata;
 }
 
 export type StellarKitErrorOptions = StellarKitErrorMeta;
@@ -75,6 +98,7 @@ export interface MappedError {
   retryAfterMs?: number;
   suggestedAction?: string;
   sorobanError?: ParsedSorobanError;
+  anchorError?: AnchorErrorMetadata;
 }
 
 export const REDACTED_SECRET_PLACEHOLDER = '[REDACTED_STELLAR_SECRET]';
@@ -181,6 +205,14 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: false,
     suggestedAction: 'Submit a RestoreFootprint transaction to restore archived contract state.',
   },
+  [StellarErrorCode.VALIDATION_ERROR]: {
+    isRetryable: false,
+    suggestedAction: 'Correct the invalid input and try again.',
+  },
+  [StellarErrorCode.HTTP_ERROR]: {
+    isRetryable: true,
+    suggestedAction: 'Inspect the HTTP response details and retry if appropriate.',
+  },
   [StellarErrorCode.TRANSACTION_TOO_LARGE]: {
     isRetryable: false,
     suggestedAction: 'Reduce the number of operations or payload size in the transaction.',
@@ -279,6 +311,10 @@ const ERROR_METADATA_DEFAULTS: Record<StellarErrorCode, ErrorCodeDefaults> = {
     isRetryable: false,
     suggestedAction: 'Inspect the Soroban JSON-RPC error details and retry if transient.',
   },
+  [StellarErrorCode.NETWORK_MISMATCH]: {
+    isRetryable: false,
+    suggestedAction: 'Switch the wallet to the network the dApp targets, then retry.',
+  },
   [StellarErrorCode.UNKNOWN_ERROR]: {
     isRetryable: false,
     suggestedAction: 'Inspect the original error details and retry if the issue appears transient.',
@@ -327,6 +363,7 @@ export class StellarKitError extends Error implements MappedError {
   public readonly retryAfterMs?: number;
   public readonly suggestedAction: string;
   public readonly sorobanError?: ParsedSorobanError;
+  public readonly anchorError?: AnchorErrorMetadata;
 
   constructor(
     code: StellarErrorCode,
@@ -354,7 +391,34 @@ export class StellarKitError extends Error implements MappedError {
     if (meta?.sorobanError !== undefined) {
       this.sorobanError = meta.sorobanError;
     }
+    if (meta?.anchorError !== undefined) {
+      this.anchorError = meta.anchorError;
+    }
     Object.setPrototypeOf(this, new.target.prototype);
+  }
+
+  /**
+   * Build a `StellarKitError` from an object that already has a mapped shape.
+   *
+   * @param mapped - The mapped error object to convert.
+   * @returns A new `StellarKitError` instance.
+   */
+  static fromMapped(mapped: MappedError): StellarKitError {
+    return new StellarKitError(mapped.code, mapped.message, mapped.originalError);
+  }
+
+  /**
+   * Convert any thrown value into a `StellarKitError`.
+   *
+   * Existing `StellarKitError` instances are returned unchanged. Other values
+   * are mapped through `mapStellarError`.
+   *
+   * @param error - The value to convert.
+   * @returns A `StellarKitError` instance.
+   */
+  static from(error: unknown): StellarKitError {
+    if (error instanceof StellarKitError) return error;
+    return mapStellarError(error);
   }
 
   /**

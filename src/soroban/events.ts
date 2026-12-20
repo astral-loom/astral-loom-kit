@@ -52,25 +52,21 @@ export interface SubscribeContractEventsOptions {
   /** Stellar network to poll for contract events. */
   network: NetworkName;
   /** Optional contract IDs to filter events by. Ignored when `filters` is provided. */
-  contractIds?: string[];
+  contractIds?: string[] | undefined;
   /** Optional raw Soroban RPC event filters. */
-  filters?: rpc.Api.EventFilter[];
+  filters?: rpc.Api.EventFilter[] | undefined;
   /** Ledger to start reading from when no `cursor` is supplied. Defaults to the latest ledger. */
-  startLedger?: number;
+  startLedger?: number | undefined;
   /** Pagination cursor to resume from. Takes precedence over `startLedger`. */
-  cursor?: string;
+  cursor?: string | undefined;
   /** Maximum number of events to request per poll. Defaults to 100. */
-  limit?: number;
+  limit?: number | undefined;
   /** Delay between polls in milliseconds. Defaults to 1500ms. */
-  pollIntervalMs?: number;
-  /** Maximum exponential backoff delay after errors in milliseconds. Defaults to 30000ms. */
-  maxBackoffMs?: number;
-  /** Maximum number of event IDs remembered for deduplication. Defaults to 1000. */
-  maxSeenEvents?: number;
+  pollIntervalMs?: number | undefined;
   /** Optional custom Soroban RPC URL override. */
-  rpcUrl?: string;
+  rpcUrl?: string | undefined;
   /** Optional pre-configured Soroban RPC server. */
-  server?: rpc.Server;
+  server?: rpc.Server | undefined;
   /** Optional abort signal that stops the subscription. */
   signal?: AbortSignal;
   /** Called for each decoded event. */
@@ -134,11 +130,16 @@ export function decodeContractEvent(event: rpc.Api.EventResponse): DecodedContra
       transactionIndex: event.transactionIndex,
       operationIndex: event.operationIndex,
       txHash: event.txHash,
-      contractId: decodeContractId(event.contractId),
-      topic: rawTopic.map((entry) => scValToJs(entry)),
-      value: scValToJs(event.value),
-      rawTopic,
-      rawValue: event.value,
+      ...(event.contractId
+        ? {
+            contractId:
+              typeof event.contractId === 'string'
+                ? event.contractId
+                : event.contractId.contractId(),
+          }
+        : {}),
+      topic: (event.topic ?? []).map((entry) => scValToNative(entry)),
+      value: scValToNative(event.value),
       raw: event,
     };
   } catch (error) {

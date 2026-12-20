@@ -4,6 +4,7 @@ import { StellarErrorCode, StellarKitError } from '../errors';
 import {
   HorizonLedgerRecord,
   HorizonPaymentRecord,
+  calculateReconnectDelay,
   HorizonStreamServerLike,
   NormalizedLedger,
   StreamCallbacks,
@@ -11,6 +12,11 @@ import {
   streamLedgers,
 } from './streams';
 
+function getTestItem<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`Expected test item at index ${index}`);
+  return item;
+}
 const VALID_PUBLIC_KEY = Keypair.random().publicKey();
 
 interface MockStreamHandle<TRecord> {
@@ -86,12 +92,13 @@ describe('streamAccountPayments', () => {
       baseReconnectDelayMs: 500,
       maxReconnectDelayMs: 2000,
       maxReconnectAttempts: 5,
+      random: () => 0.999999,
       server,
     });
 
     expect(forAccountSpy).toHaveBeenCalledWith(VALID_PUBLIC_KEY);
     expect(paymentStreams).toHaveLength(1);
-    expect(paymentStreams[0].cursor).toBe('100');
+    expect(getTestItem(paymentStreams, 0).cursor).toBe('100');
 
     // Emit first payment
     const p1: HorizonPaymentRecord = {
@@ -102,23 +109,23 @@ describe('streamAccountPayments', () => {
       transaction_hash: 'tx1',
       amount: '10.0000000',
     };
-    paymentStreams[0].callbacks.onmessage(p1);
+    getTestItem(paymentStreams, 0).callbacks.onmessage(p1);
     expect(received).toEqual([p1]);
 
     // Simulate transient disconnect -> 1st reconnect after 500ms
-    paymentStreams[0].callbacks.onerror(new Error('EventSource disconnected'));
-    expect(paymentStreams[0].close).toHaveBeenCalledTimes(1);
+    getTestItem(paymentStreams, 0).callbacks.onerror(new Error('EventSource disconnected'));
+    expect(getTestItem(paymentStreams, 0).close).toHaveBeenCalledTimes(1);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toBeInstanceOf(StellarKitError);
+    expect(getTestItem(errors, 0)).toBeInstanceOf(StellarKitError);
 
     vi.advanceTimersByTime(499);
     expect(paymentStreams).toHaveLength(1);
     vi.advanceTimersByTime(1);
     expect(paymentStreams).toHaveLength(2);
-    expect(paymentStreams[1].cursor).toBe('101');
+    expect(getTestItem(paymentStreams, 1).cursor).toBe('101');
 
     // Simulate Horizon replaying token '101' on reconnect -> must be deduplicated
-    paymentStreams[1].callbacks.onmessage(p1);
+    getTestItem(paymentStreams, 1).callbacks.onmessage(p1);
     expect(received).toHaveLength(1);
 
     // Emit next payment '102' -> resets backoff
@@ -130,22 +137,22 @@ describe('streamAccountPayments', () => {
       transaction_hash: 'tx2',
       amount: '25.0000000',
     };
-    paymentStreams[1].callbacks.onmessage(p2);
+    getTestItem(paymentStreams, 1).callbacks.onmessage(p2);
     expect(received).toEqual([p1, p2]);
 
     // Consecutive errors verify exponential backoff: 500ms -> 1000ms -> 2000ms (capped)
-    paymentStreams[1].callbacks.onerror(new Error('drop 1'));
+    getTestItem(paymentStreams, 1).callbacks.onerror(new Error('drop 1'));
     vi.advanceTimersByTime(500);
     expect(paymentStreams).toHaveLength(3);
-    expect(paymentStreams[2].cursor).toBe('102');
+    expect(getTestItem(paymentStreams, 2).cursor).toBe('102');
 
-    paymentStreams[2].callbacks.onerror(new Error('drop 2'));
+    getTestItem(paymentStreams, 2).callbacks.onerror(new Error('drop 2'));
     vi.advanceTimersByTime(999);
     expect(paymentStreams).toHaveLength(3);
     vi.advanceTimersByTime(1);
     expect(paymentStreams).toHaveLength(4);
 
-    paymentStreams[3].callbacks.onerror(new Error('drop 3'));
+    getTestItem(paymentStreams, 3).callbacks.onerror(new Error('drop 3'));
     vi.advanceTimersByTime(1999);
     expect(paymentStreams).toHaveLength(4);
     vi.advanceTimersByTime(1);
@@ -153,8 +160,8 @@ describe('streamAccountPayments', () => {
 
     // Unsubscribe closes active stream and prevents further reconnects
     unsubscribe();
-    expect(paymentStreams[4].close).toHaveBeenCalledTimes(1);
-    paymentStreams[4].callbacks.onerror(new Error('after close'));
+    expect(getTestItem(paymentStreams, 4).close).toHaveBeenCalledTimes(1);
+    getTestItem(paymentStreams, 4).callbacks.onerror(new Error('after close'));
     vi.advanceTimersByTime(10_000);
     expect(paymentStreams).toHaveLength(5);
   });
@@ -169,12 +176,13 @@ describe('streamAccountPayments', () => {
       onPayment: () => {},
       signal: controller.signal,
       baseReconnectDelayMs: 1000,
+      random: () => 0.999999,
       server,
     });
 
     expect(paymentStreams).toHaveLength(1);
-    paymentStreams[0].callbacks.onerror(new Error('transient'));
-    expect(paymentStreams[0].close).toHaveBeenCalledTimes(1);
+    getTestItem(paymentStreams, 0).callbacks.onerror(new Error('transient'));
+    expect(getTestItem(paymentStreams, 0).close).toHaveBeenCalledTimes(1);
 
     // Abort while reconnect timer is pending
     controller.abort();
@@ -243,13 +251,14 @@ describe('streamLedgers', () => {
       onLedger: (l) => ledgers.push(l),
       onError: (e) => errors.push(e),
       baseReconnectDelayMs: 250,
+      random: () => 0.999999,
       server,
     });
 
     expect(ledgerStreams).toHaveLength(1);
-    expect(ledgerStreams[0].cursor).toBe('now');
+    expect(getTestItem(ledgerStreams, 0).cursor).toBe('now');
 
-    ledgerStreams[0].callbacks.onmessage({
+    getTestItem(ledgerStreams, 0).callbacks.onmessage({
       id: 'l-1',
       paging_token: '5000000000',
       sequence: 500000,
@@ -276,16 +285,16 @@ describe('streamLedgers', () => {
     ]);
 
     // Trigger error and verify mapped error + cursor resume
-    ledgerStreams[0].callbacks.onerror({ message: 'Stream timeout' });
+    getTestItem(ledgerStreams, 0).callbacks.onerror({ message: 'Stream timeout' });
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toBeInstanceOf(StellarKitError);
+    expect(getTestItem(errors, 0)).toBeInstanceOf(StellarKitError);
 
     vi.advanceTimersByTime(250);
     expect(ledgerStreams).toHaveLength(2);
-    expect(ledgerStreams[1].cursor).toBe('5000000000');
+    expect(getTestItem(ledgerStreams, 1).cursor).toBe('5000000000');
 
     unsubscribe();
-    expect(ledgerStreams[1].close).toHaveBeenCalledTimes(1);
+    expect(getTestItem(ledgerStreams, 1).close).toHaveBeenCalledTimes(1);
   });
 
   it('maps invalid network configuration errors through mapStellarError', () => {
@@ -295,5 +304,38 @@ describe('streamLedgers', () => {
         onLedger: () => {},
       }),
     ).toThrow(StellarKitError);
+  });
+});
+
+describe('calculateReconnectDelay', () => {
+  it('preserves exact exponential delays when no random source is supplied', () => {
+    expect(calculateReconnectDelay(0, 500, 2000)).toBe(500);
+    expect(calculateReconnectDelay(2, 500, 2000)).toBe(2000);
+    expect(calculateReconnectDelay(5, 500, 2000)).toBe(2000);
+  });
+
+  it('calculates deterministic equal-jitter delays', () => {
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0)).toBe(250);
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0.5)).toBe(375);
+    expect(calculateReconnectDelay(0, 500, 2000, () => 0.999999)).toBe(500);
+  });
+
+  it('caps exponential delays before applying jitter', () => {
+    expect(calculateReconnectDelay(5, 500, 2000, () => 0.999999)).toBe(2000);
+    expect(calculateReconnectDelay(5, 500, 2000, () => 0)).toBe(1000);
+  });
+
+  it('rejects random values outside the supported range', () => {
+    expect(() => calculateReconnectDelay(0, 500, 2000, () => -0.1)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, 500, 2000, () => 1)).toThrow(RangeError);
+  });
+
+  it('rejects invalid attempt and delay inputs', () => {
+    expect(() => calculateReconnectDelay(-1, 500, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(1.5, 500, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, -1, 2000, () => 0.5)).toThrow(RangeError);
+    expect(() => calculateReconnectDelay(0, 500, Number.POSITIVE_INFINITY, () => 0.5)).toThrow(
+      RangeError,
+    );
   });
 });
