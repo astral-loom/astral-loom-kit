@@ -1201,6 +1201,59 @@ export async function prepareExtendFootprintTtlTx(
 
 export type RestorePreamble = rpc.Api.SimulateTransactionRestoreResponse['restorePreamble'];
 
+export interface BuildRestoreFootprintTxParams {
+  source: string;
+  sourceSequence: string;
+  network: CustomNetworkName;
+  restorePreamble: RestorePreamble | { minResourceFee: string | number; transactionData: unknown };
+  fee?: string;
+  timeout?: number;
+}
+
+/**
+ * Builds a Soroban `restoreFootprint` transaction from a simulation restore preamble.
+ * The returned transaction includes the required Soroban data and minimum resource fee.
+ */
+export function buildRestoreFootprintTx(params: BuildRestoreFootprintTxParams): Transaction {
+  try {
+    const { source, sourceSequence, network, restorePreamble, fee, timeout } = params;
+    if (!restorePreamble) {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'restorePreamble is required to build a restoreFootprint transaction.',
+      );
+    }
+
+    const networkConfig = getNetwork(network);
+    const minResourceFee = (restorePreamble as { minResourceFee?: string | number }).minResourceFee;
+    if (minResourceFee === undefined || minResourceFee === null || minResourceFee === '') {
+      throw new StellarKitError(
+        StellarErrorCode.INVALID_INPUT,
+        'restorePreamble.minResourceFee is required to build a restoreFootprint transaction.',
+      );
+    }
+
+    const txData = resolveSorobanTransactionData(
+      (restorePreamble as { transactionData?: unknown }).transactionData,
+    );
+    const account = new Account(source, sourceSequence);
+    const minFee = BigInt(String(minResourceFee));
+    const requestedFee = BigInt(fee ?? BASE_FEE);
+    const finalFee = (requestedFee > minFee ? requestedFee : minFee).toString();
+
+    const builder = new TransactionBuilder(account, {
+      fee: finalFee,
+      networkPassphrase: networkConfig.networkPassphrase,
+    })
+      .setSorobanData(txData)
+      .addOperation(Operation.restoreFootprint({}));
+
+    return applyPreconditions(builder, undefined, timeout).build();
+  } catch (error) {
+    throw mapStellarError(error);
+  }
+}
+
 export interface PrepareAndRestoreContractTxParams extends PrepareContractTxParams {
   /** Callback that signs the restore transaction and returns signed XDR. */
   onRestoreRequired?: (restoreTx: Transaction, preamble: RestorePreamble) => Promise<string>;
