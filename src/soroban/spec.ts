@@ -93,7 +93,7 @@ function readVarUint32(bytes: Uint8Array, offset: number): VarUintResult {
         'Malformed WASM: truncated LEB128 value.',
       );
     }
-    const byte = bytes[cursor++];
+    const byte = bytes[cursor++]!;
     value |= (byte & 0x7f) << shift;
     if ((byte & 0x80) === 0) {
       return { value: value >>> 0, nextOffset: cursor };

@@ -374,12 +374,12 @@ describe('getContractEvents', () => {
       limit: 3,
     });
     expect(page.events).toHaveLength(3);
-    expect(page.events[0].topic).toEqual(['swap']);
-    expect(page.events[0].value).toBe(42n);
-    expect(page.events[0].rawTopic).toHaveLength(1);
-    expect(page.events[0].rawValue).toBe(rawEvents[0].value);
-    expect(page.events[1].value).toBe(9007199254740993n);
-    expect(page.events[2].type).toBe('diagnostic');
+    expect(page.events[0]!.topic).toEqual(['swap']);
+    expect(page.events[0]!.value).toBe(42n);
+    expect(page.events[0]!.rawTopic).toHaveLength(1);
+    expect(page.events[0]!.rawValue).toBe(rawEvents[0]!.value);
+    expect(page.events[1]!.value).toBe(9007199254740993n);
+    expect(page.events[2]!.type).toBe('diagnostic');
     expect(page.latestLedger).toBe(200);
     expect(page.cursor).toBe('cursor-1');
     expect(page.hasMore).toBe(true);

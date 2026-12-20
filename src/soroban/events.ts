@@ -1,7 +1,6 @@
-import { StrKey, nativeToScVal, rpc, xdr } from '@stellar/stellar-sdk';
+import { StrKey, nativeToScVal, scValToNative, rpc, xdr } from '@stellar/stellar-sdk';
 import { StellarErrorCode, StellarKitError, mapStellarError } from '../errors';
 import { createSorobanServer, type NetworkName } from '../network';
-import { scValToJs } from './helpers';
 
 export type ContractEventType = 'contract' | 'system' | 'diagnostic';
 
@@ -63,6 +62,10 @@ export interface SubscribeContractEventsOptions {
   limit?: number | undefined;
   /** Delay between polls in milliseconds. Defaults to 1500ms. */
   pollIntervalMs?: number | undefined;
+  /** Maximum backoff delay in milliseconds after poll failures. Defaults to 30000ms. */
+  maxBackoffMs?: number | undefined;
+  /** Maximum number of recently seen event IDs kept for deduplication. Defaults to 1000. */
+  maxSeenEvents?: number | undefined;
   /** Optional custom Soroban RPC URL override. */
   rpcUrl?: string | undefined;
   /** Optional pre-configured Soroban RPC server. */
@@ -122,6 +125,7 @@ function decodeContractId(contractId: unknown): string | undefined {
 export function decodeContractEvent(event: rpc.Api.EventResponse): DecodedContractEvent {
   try {
     const rawTopic = event.topic ?? [];
+    const contractId = decodeContractId(event.contractId);
     return {
       id: event.id,
       type: event.type,
@@ -130,16 +134,11 @@ export function decodeContractEvent(event: rpc.Api.EventResponse): DecodedContra
       transactionIndex: event.transactionIndex,
       operationIndex: event.operationIndex,
       txHash: event.txHash,
-      ...(event.contractId
-        ? {
-            contractId:
-              typeof event.contractId === 'string'
-                ? event.contractId
-                : event.contractId.contractId(),
-          }
-        : {}),
-      topic: (event.topic ?? []).map((entry) => scValToNative(entry)),
+      ...(contractId !== undefined ? { contractId } : {}),
+      topic: rawTopic.map((entry) => scValToNative(entry)),
       value: scValToNative(event.value),
+      rawTopic,
+      rawValue: event.value,
       raw: event,
     };
   } catch (error) {
@@ -200,14 +199,14 @@ function buildEventFilters(params: GetContractEventsParams): rpc.Api.EventFilter
     ...(params.topics && params.topics.length > 0
       ? { topics: params.topics.map((topicPath) => topicPath.map(encodeTopic)) }
       : {}),
-  };
+  } as rpc.Api.EventFilter;
   return [filter];
 }
 
 function validateEventQuery(params: {
-  limit?: number;
-  startLedger?: number;
-  cursor?: string;
+  limit?: number | undefined;
+  startLedger?: number | undefined;
+  cursor?: string | undefined;
 }): void {
   if (params.limit !== undefined && (!Number.isInteger(params.limit) || params.limit < 1)) {
     throw new StellarKitError(StellarErrorCode.INVALID_INPUT, 'limit must be a positive integer.');
@@ -355,8 +354,8 @@ function computeBackoffDelay(
 }
 
 interface PollCursorState {
-  cursor?: string;
-  startLedger?: number;
+  cursor?: string | undefined;
+  startLedger?: number | undefined;
 }
 
 async function fetchNextPoll(

@@ -104,13 +104,13 @@ describe('parseContractSpecFromWasm', () => {
       inputs: [{ name: 'from', doc: '', type: 'address' }],
       outputs: ['u32'],
     });
-    expect(spec.structs.Point.fields).toEqual([{ name: 'x', doc: '', type: 'i128' }]);
-    expect(spec.unions.Choice.cases).toEqual([
+    expect(spec.structs.Point!.fields).toEqual([{ name: 'x', doc: '', type: 'i128' }]);
+    expect(spec.unions.Choice!.cases).toEqual([
       { name: 'None', doc: '', kind: 'void' },
       { name: 'Some', doc: '', kind: 'tuple', types: ['u32'] },
     ]);
-    expect(spec.enums.Color.cases).toEqual([{ name: 'Red', doc: '', value: 0 }]);
-    expect(spec.errorEnums.Errors.cases).toEqual([{ name: 'NotAuthorized', doc: '', value: 1 }]);
+    expect(spec.enums.Color!.cases).toEqual([{ name: 'Red', doc: '', value: 0 }]);
+    expect(spec.errorEnums.Errors!.cases).toEqual([{ name: 'NotAuthorized', doc: '', value: 1 }]);
   });
 
   it('decodes multi-byte LEB128 section lengths', () => {
@@ -187,7 +187,7 @@ describe('fetchContractSpec', () => {
     });
 
     expect(server.getLedgerEntries).toHaveBeenCalledTimes(2);
-    expect(spec.functions.transfer.name).toBe('transfer');
+    expect(spec.functions.transfer!.name).toBe('transfer');
   });
 
   it('maps Stellar Asset Contracts to a structured StellarKitError', async () => {

@@ -64,7 +64,7 @@ describe('getContractStorage', () => {
     });
 
     expect(server.getLedgerEntries).toHaveBeenCalledTimes(1);
-    const ledgerKey = server.getLedgerEntries.mock.calls[0][0] as xdr.LedgerKey;
+    const ledgerKey = server.getLedgerEntries.mock.calls[0]![0] as xdr.LedgerKey;
     expect(ledgerKey.type).toBe('contractData');
     expect(
       (ledgerKey as unknown as { contractData: { durability: { name: string } } }).contractData
@@ -94,7 +94,7 @@ describe('getContractStorage', () => {
       server: server as unknown as rpc.Server,
     });
 
-    const ledgerKey = server.getLedgerEntries.mock.calls[0][0] as xdr.LedgerKey;
+    const ledgerKey = server.getLedgerEntries.mock.calls[0]![0] as xdr.LedgerKey;
     expect(
       (ledgerKey as unknown as { contractData: { durability: { name: string } } }).contractData
         .durability.name,

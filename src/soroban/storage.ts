@@ -114,8 +114,8 @@ function buildMetadata(
 }
 
 async function queryContractDataEntry(params: GetContractStorageParams): Promise<{
-  entry?: rpc.Api.LedgerEntryResult;
-  latestLedger?: number;
+  entry?: rpc.Api.LedgerEntryResult | undefined;
+  latestLedger?: number | undefined;
 }> {
   try {
     validateContractId(params.contractId);
