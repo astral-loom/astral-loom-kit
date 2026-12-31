@@ -120,7 +120,13 @@ function mapLedgerError(error: unknown): StellarKitError {
       error,
     );
   }
-  if (/not open|app.*not.*(open|started)|app is not open/i.test(message)) {
+  const lowerMessage = message.toLowerCase();
+  const appIndex = lowerMessage.indexOf('app');
+  const notIndex = appIndex !== -1 ? lowerMessage.indexOf('not', appIndex + 3) : -1;
+  const appNotOpenOrStarted =
+    notIndex !== -1 &&
+    (lowerMessage.includes('open', notIndex + 3) || lowerMessage.includes('started', notIndex + 3));
+  if (lowerMessage.includes('not open') || appNotOpenOrStarted) {
     return new StellarKitError(
       StellarErrorCode.WALLET_NOT_INSTALLED,
       'The Stellar app is not open on the Ledger device.',
